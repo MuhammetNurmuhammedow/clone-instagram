@@ -1,0 +1,35 @@
+# ── Backend ──────────────
+backend/.venv/
+backend/__pycache__/
+backend/**/__pycache__/
+backend/.env
+backend/*.pyc
+backend/alembic/versions/*.pyc
+
+# ── Frontend ─────────────
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/.env.local
+frontend/.env*.local
+
+# ── Media & Temporary Data ──
+media/uploads/*
+media/hls/*
+media/photos/*
+media/stories/*
+!media/**/.gitkeep
+dump.rdb
+*.log
+postgres.log
+redis_test.log
+
+# ── Locust output ────────
+locust/results*.csv
+
+# ── OS / Editor ─────────
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+

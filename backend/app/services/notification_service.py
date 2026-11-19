@@ -1,0 +1,50 @@
+"""
+Notification helper service
+"""
+from typing import Optional
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
+from app.models.models import Notification
+
+
+async def create_notification(
+    db: AsyncSession,
+    recipient_id: int,
+    sender_id: int,
+    type: str,  # 'like', 'comment', 'follow'
+    post_id: Optional[int] = None,
+    comment_text: Optional[str] = None,
+) -> Optional[Notification]:
+    """Add a notification row. Does NOT commit — caller must commit."""
+    # Don't notify self
+    if recipient_id == sender_id:
+        return None
+
+    # Deduplicate: skip if identical like/follow notification already exists
+    if type in ("like", "follow"):
+        query = select(Notification).where(
+            Notification.recipient_id == recipient_id,
+            Notification.sender_id == sender_id,
+            Notification.type == type,
+        )
+        if post_id:
+            query = query.where(Notification.post_id == post_id)
+        existing = await db.execute(query)
+        if existing.scalar_one_or_none():
+            return None
+
+    notif = Notification(
+        recipient_id=recipient_id,
+        sender_id=sender_id,
+        type=type,
+        post_id=post_id,
+        comment_text=comment_text[:250] if comment_text else None,
+        is_read=False,
+    )
+    db.add(notif)
+    # Flush to assign an ID but don't commit — caller owns the transaction
+    try:
+        await db.flush()
+    except Exception:
+        pass
+    return notif
