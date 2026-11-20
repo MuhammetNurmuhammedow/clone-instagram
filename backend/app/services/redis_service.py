@@ -54,45 +54,47 @@ def key_rate_limit(user_id: int, action: str) -> str:
 
 # ─────────────────────────── LIKE OPERATIONS ────────────────────────────
 
+LUA_TOGGLE_LIKE = """
+local is_liked = redis.call('SISMEMBER', KEYS[1], ARGV[1])
+local new_count
+local liked_now
+if is_liked == 1 then
+    redis.call('SREM', KEYS[1], ARGV[1])
+    new_count = redis.call('DECR', KEYS[2])
+    if new_count < 0 then
+        redis.call('SET', KEYS[2], 0)
+        new_count = 0
+    end
+    liked_now = 0
+else
+    redis.call('SADD', KEYS[1], ARGV[1])
+    new_count = redis.call('INCR', KEYS[2])
+    liked_now = 1
+end
+return {liked_now, new_count}
+"""
+
+
 async def toggle_like(user_id: int, post_id: int) -> tuple[bool, int]:
     """
-    Idempotent like/unlike using Redis SADD/SREM + INCR/DECR.
+    Atomic like/unlike using Redis Lua script (SADD/SREM + INCR/DECR).
     Returns (is_liked_now, new_count).
-    NOTE: Caller must ensure count_key is seeded from DB before calling this.
+    Completely eliminates race conditions, WatchError loops, and pipeline buffer bugs.
     """
     r = await get_redis()
     like_set_key = key_like_set(user_id)
     count_key = key_like_count(post_id)
     post_id_str = str(post_id)
 
-    async with r.pipeline(transaction=True) as pipe:
-        while True:
-            try:
-                await pipe.watch(like_set_key, count_key)
-                is_liked = await pipe.sismember(like_set_key, post_id_str)
-                current_count = await pipe.get(count_key)
-                # Defensive: if count_key vanished between seed and now, treat as 0
-                base = int(current_count) if current_count is not None else 0
-                pipe.multi()
-                if is_liked:
-                    pipe.srem(like_set_key, post_id_str)
-                    pipe.set(count_key, max(0, base - 1))
-                    liked_now = False
-                    new_count = max(0, base - 1)
-                else:
-                    pipe.sadd(like_set_key, post_id_str)
-                    pipe.set(count_key, base + 1)
-                    liked_now = True
-                    new_count = base + 1
-                await pipe.execute()
-                return liked_now, new_count
-            except aioredis.WatchError:
-                continue
+    res = await r.eval(LUA_TOGGLE_LIKE, 2, like_set_key, count_key, post_id_str)
+    liked_now = bool(res[0])
+    new_count = max(0, int(res[1]))
+    return liked_now, new_count
 
 
 async def is_post_liked(user_id: int, post_id: int) -> bool:
     r = await get_redis()
-    return await r.sismember(key_like_set(user_id), str(post_id))
+    return bool(await r.sismember(key_like_set(user_id), str(post_id)))
 
 
 async def are_posts_liked(user_id: int, post_ids: list[int]) -> set[int]:
