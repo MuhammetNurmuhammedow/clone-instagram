@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient, useInfiniteQuery } from "@tanstack/react-query";
 import Image from "next/image";
 import Link from "next/link";
-import { Grid, Film, Settings, PlusSquare, Users, UserCheck, UserPlus, Bookmark, Send, Ban, Unlock, ShieldAlert, LogOut } from "lucide-react";
+import { Grid, Film, Settings, PlusSquare, Users, UserCheck, UserPlus, Bookmark, Send, Ban, Unlock, ShieldAlert, LogOut, Loader2, AlertCircle } from "lucide-react";
 import api, { resolveMediaUrl } from "@/lib/api";
 import { useAuthStore } from "@/store/authStore";
 import CreatePostModal from "@/components/post/CreatePostModal";
@@ -362,8 +362,8 @@ export default function ProfilePage({ username: initialUsername, isOwnProfile = 
               )}
             </div>
           ) : (
-            <div className="grid grid-cols-3 gap-1 md:gap-2">
-              {allPosts.map((post: { id: number; post_type: string; thumbnail_url?: string | null }) => (
+          <div className="grid grid-cols-3 gap-1 md:gap-2">
+              {allPosts.map((post: { id: number; post_type: string; thumbnail_url?: string | null; status?: string }) => (
                 <Link
                   key={post.id}
                   href={`/p/${post.id}`}
@@ -386,7 +386,33 @@ export default function ProfilePage({ username: initialUsername, isOwnProfile = 
                       )}
                     </div>
                   )}
-                  {post.post_type === "video" && (
+
+                  {/* Processing overlay — spinner */}
+                  {post.status === "processing" && (
+                    <div className="absolute inset-0 bg-black/50 flex flex-col items-center justify-center gap-1">
+                      <div className="w-6 h-6 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                      <span className="text-white text-[10px] font-medium">İşleniyor</span>
+                    </div>
+                  )}
+
+                  {/* Failed overlay — red error icon */}
+                  {post.status === "failed" && (
+                    <div className="absolute inset-0 bg-red-900/60 flex flex-col items-center justify-center gap-1">
+                      <svg className="w-6 h-6 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                        <circle cx="12" cy="12" r="10" />
+                        <line x1="12" y1="8" x2="12" y2="12" />
+                        <line x1="12" y1="16" x2="12.01" y2="16" />
+                      </svg>
+                      <span className="text-white text-[10px] font-medium">Başarısız</span>
+                    </div>
+                  )}
+
+                  {post.post_type === "video" && post.status === "ready" && (
+                    <div className="absolute top-2 right-2 text-white drop-shadow-md">
+                      <Film size={18} />
+                    </div>
+                  )}
+                  {post.post_type === "video" && !post.status && (
                     <div className="absolute top-2 right-2 text-white drop-shadow-md">
                       <Film size={18} />
                     </div>

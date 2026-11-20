@@ -89,7 +89,7 @@ GPU_ENCODER = _detect_best_encoder()
 # ─────────────────────────── Video Probing ───────────────────────────────
 
 async def _probe_video(path: str) -> dict:
-    """Get video width / height / duration via ffprobe."""
+    """Get video width / height / duration and audio track presence via ffprobe."""
     cmd = [
         FFPROBE,
         "-v", "quiet",
@@ -106,16 +106,28 @@ async def _probe_video(path: str) -> dict:
     try:
         info = json.loads(stdout)
     except Exception:
-        return {"width": 0, "height": 0, "duration": 0}
+        return {"width": 0, "height": 0, "duration": 0, "has_audio": False}
+
+    width = 0
+    height = 0
+    duration = 0.0
+    has_audio = False
 
     for stream in info.get("streams", []):
-        if stream.get("codec_type") == "video":
-            return {
-                "width":    int(stream.get("width", 0)),
-                "height":   int(stream.get("height", 0)),
-                "duration": float(stream.get("duration", 0)),
-            }
-    return {"width": 0, "height": 0, "duration": 0}
+        codec_type = stream.get("codec_type")
+        if codec_type == "video" and width == 0:
+            width = int(stream.get("width", 0) or 0)
+            height = int(stream.get("height", 0) or 0)
+            duration = float(stream.get("duration", 0) or 0)
+        elif codec_type == "audio":
+            has_audio = True
+
+    return {
+        "width": width,
+        "height": height,
+        "duration": duration,
+        "has_audio": has_audio,
+    }
 
 
 # ─────────────────────────── fMP4 HLS Encoding ───────────────────────────
@@ -130,6 +142,7 @@ async def _encode_hls_variant(
     maxrate_kbps: int,
     audio_bitrate: str,
     encoder: str,
+    has_audio: bool = True,
 ) -> Optional[Path]:
     """
     Encode one HLS ABR variant using fMP4 segments (.m4s + init.mp4).
@@ -197,6 +210,12 @@ async def _encode_hls_variant(
     cmd = [
         FFMPEG, "-hide_banner", "-y",
         "-i", str(Path(input_path).resolve()),
+    ]
+    if not has_audio:
+        # Generate silent stereo track so stream always has valid AAC audio for HLS ABR
+        cmd.extend(["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000"])
+
+    cmd.extend([
         # Video filters: scale + fps normalise
         "-vf", f"{fps_filter},{vf}",
         *enc_args,
@@ -209,6 +228,11 @@ async def _encode_hls_variant(
         "-b:a", audio_bitrate,
         "-ar", "48000",
         "-ac", "2",
+    ])
+    if not has_audio:
+        cmd.append("-shortest")
+
+    cmd.extend([
         # ── fMP4 HLS muxer settings ──────────────────────────────────────
         "-f", "hls",
         "-hls_time", "2",                   # 2-second segments (lower latency)
@@ -221,7 +245,7 @@ async def _encode_hls_variant(
         # movflags faststart on init segment for immediate playback
         "-movflags", "+faststart",
         "index.m3u8",
-    ]
+    ])
 
     proc = await asyncio.create_subprocess_exec(
         *cmd,
@@ -239,7 +263,7 @@ async def _encode_hls_variant(
             logger.warning("h264_mf_failed_fallback_libx264", variant=name)
             return await _encode_hls_variant(
                 input_path, output_dir, name, width, height,
-                crf, maxrate_kbps, audio_bitrate, "libx264"
+                crf, maxrate_kbps, audio_bitrate, "libx264", has_audio=has_audio
             )
         return None
 
@@ -349,9 +373,10 @@ async def process_video(post_id: int, upload_path: str) -> bool:
                         profiles=[a[0] for a in applicable])
 
             # Encode all variants concurrently (they don't share GPU memory anyway)
+            has_audio = probe.get("has_audio", True)
             coros = [
                 _encode_hls_variant(
-                    upload_path, hls_root, name, w, h, crf, bw, ab, GPU_ENCODER
+                    upload_path, hls_root, name, w, h, crf, bw, ab, GPU_ENCODER, has_audio=has_audio
                 )
                 for name, w, h, crf, bw, ab in applicable
             ]
@@ -375,6 +400,13 @@ async def process_video(post_id: int, upload_path: str) -> bool:
 
             if not encoded_variants:
                 raise ValueError("All encoding variants failed — check FFmpeg logs above")
+
+            # Check if post was deleted while encoding was in progress
+            check_res = await db.execute(select(Post.id).where(Post.id == post_id))
+            if not check_res.scalar_one_or_none():
+                logger.info("post_deleted_during_encoding_aborting", post_id=post_id)
+                shutil.rmtree(hls_root, ignore_errors=True)
+                return False
 
             # Write master playlist
             master_path = await _write_master_playlist(hls_root, encoded_variants)
@@ -407,6 +439,11 @@ async def process_video(post_id: int, upload_path: str) -> bool:
 
             post.status = PostStatus.ready
             await db.commit()
+
+            # Invalidate Redis caches so clients get the ready video immediately
+            from app.services import redis_service as rs
+            await rs.invalidate_post_cache(post_id)
+            await rs.invalidate_profile_cache(post.user_id)
 
             logger.info("video_processing_complete", post_id=post_id,
                         variants=len(encoded_variants), master=master_rel)
@@ -476,6 +513,11 @@ async def process_photo(post_id: int, upload_path: str) -> bool:
 
             post.status = PostStatus.ready
             await db.commit()
+
+            # Invalidate Redis caches so clients get the ready photo immediately
+            from app.services import redis_service as rs
+            await rs.invalidate_post_cache(post_id)
+            await rs.invalidate_profile_cache(post.user_id)
 
             await _fan_out_post(post_id, post.user_id, post.created_at.timestamp())
             return True

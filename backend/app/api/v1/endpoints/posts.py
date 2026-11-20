@@ -289,11 +289,14 @@ async def get_feed(
         post_map = {p.id: p for p in result.scalars().all()}
         posts = [post_map[pid] for pid in post_ids if pid in post_map]
 
-    # Prepend user's currently processing posts (e.g. video being encoded) on first page
+    # Prepend user's currently processing AND failed posts (video encoding / failed states) on first page
     if current_user_id and cursor is None:
         proc_res = await db.execute(
             select(Post)
-            .where(Post.user_id == current_user_id, Post.status == PostStatus.processing)
+            .where(
+                Post.user_id == current_user_id,
+                Post.status.in_([PostStatus.processing, PostStatus.failed]),
+            )
             .order_by(Post.created_at.desc())
             .options(
                 selectinload(Post.author),
@@ -420,20 +423,28 @@ async def delete_post(
         raise HTTPException(status_code=403, detail="Not your post")
 
     # Clean up disk files
+    import shutil
     try:
+        # 1. Clean up HLS directory if video exists
+        hls_dir = MEDIA_ROOT / "hls" / str(post_id)
+        if hls_dir.exists() and hls_dir.is_dir():
+            shutil.rmtree(hls_dir, ignore_errors=True)
+
+        # 2. Clean up photos directory if photo exists
+        photos_dir = MEDIA_ROOT / "photos" / str(post_id)
+        if photos_dir.exists() and photos_dir.is_dir():
+            shutil.rmtree(photos_dir, ignore_errors=True)
+
+        # 3. Clean up uploaded original files
         for m in (post.media or []):
             for path_attr in (m.original_path, m.small_path, m.medium_path, m.large_path, m.thumbnail_path):
                 if path_attr:
                     full_p = MEDIA_ROOT / path_attr
-                    if full_p.exists():
-                        full_p.unlink(missing_ok=True)
-
-        for v in (post.video_variants or []):
-            if v.hls_path:
-                hls_dir = (MEDIA_ROOT / v.hls_path).parent
-                if hls_dir.exists() and hls_dir.is_dir():
-                    import shutil
-                    shutil.rmtree(hls_dir, ignore_errors=True)
+                    if full_p.exists() and full_p.is_file():
+                        try:
+                            full_p.unlink(missing_ok=True)
+                        except Exception:
+                            pass
     except Exception:
         pass
 
@@ -448,6 +459,7 @@ async def delete_post(
     await db.delete(post)
     await db.commit()
     await rs.invalidate_post_cache(post_id)
+    await rs.invalidate_profile_cache(current_user.id)
 
 
 @router.get("/{post_id}")
@@ -485,9 +497,10 @@ async def get_post(
         raise HTTPException(status_code=404, detail="Post not found")
 
     data = await _post_to_out(post, current_user.id if current_user else None, db)
-    # Cache neutral states without leaking user-specific is_liked and is_saved
-    cache_data = {**data, "is_liked": False, "is_saved": False}
-    await rs.cache_post(post_id, cache_data)
+    # Only cache ready posts (never cache in-flight processing or failed states)
+    if post.status == PostStatus.ready:
+        cache_data = {**data, "is_liked": False, "is_saved": False}
+        await rs.cache_post(post_id, cache_data)
     return data
 
 

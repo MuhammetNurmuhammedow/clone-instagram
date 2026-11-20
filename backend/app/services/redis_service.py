@@ -13,6 +13,7 @@ POST_CACHE_TTL = 300        # 5 min
 PROFILE_CACHE_TTL = 120     # 2 min
 SEARCH_CACHE_TTL = 60       # 1 min
 FEED_MAX_SIZE = 500         # max post IDs per feed
+FEED_TTL = 7 * 24 * 3600   # 7 days — feed sorted sets expire if not refreshed
 RATE_LIMIT_WINDOW = 60      # seconds
 
 # ─────────────────────────── KEY BUILDERS ───────────────────────────────
@@ -195,13 +196,14 @@ async def get_follow_counts(user_id: int) -> dict:
 # ─────────────────────────── FEED (Sorted Set) ──────────────────────────
 
 async def add_to_feeds(follower_ids: list[int], post_id: int, timestamp: float) -> None:
-    """Fan-out: add post_id to each follower's feed sorted set."""
+    """Fan-out: add post_id to each follower's feed sorted set, then trim and refresh TTL."""
     r = await get_redis()
     async with r.pipeline(transaction=False) as pipe:
         for fid in follower_ids:
             feed_key = key_feed(fid)
             pipe.zadd(feed_key, {str(post_id): timestamp})
             pipe.zremrangebyrank(feed_key, 0, -(FEED_MAX_SIZE + 1))
+            pipe.expire(feed_key, FEED_TTL)   # reset 7-day TTL on every write
         await pipe.execute()
 
 
@@ -242,8 +244,11 @@ async def get_feed_post_ids(
 async def add_post_to_own_feed(user_id: int, post_id: int, timestamp: float) -> None:
     r = await get_redis()
     feed_key = key_feed(user_id)
-    await r.zadd(feed_key, {str(post_id): timestamp})
-    await r.zremrangebyrank(feed_key, 0, -(FEED_MAX_SIZE + 1))
+    async with r.pipeline(transaction=False) as pipe:
+        pipe.zadd(feed_key, {str(post_id): timestamp})
+        pipe.zremrangebyrank(feed_key, 0, -(FEED_MAX_SIZE + 1))
+        pipe.expire(feed_key, FEED_TTL)
+        await pipe.execute()
 
 
 def _json_default(obj):
@@ -274,7 +279,7 @@ async def get_cached_post(post_id: int) -> Optional[dict]:
 async def invalidate_post_cache(post_id: int) -> None:
     try:
         r = await get_redis()
-        await r.delete(key_post(post_id))
+        await r.delete(key_post(post_id), key_like_count(post_id), key_comment_count(post_id))
     except Exception:
         pass
 

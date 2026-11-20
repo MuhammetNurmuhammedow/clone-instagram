@@ -276,3 +276,4 @@ clone-instagram/
 <div align="center">
   <sub>Lisans: MIT. Eğitim ve araştırma amaçlı geliştirilmiştir.</sub>
 </div>
+

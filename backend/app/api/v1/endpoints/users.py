@@ -91,15 +91,22 @@ async def upload_avatar(
 @router.get("/id/{user_id}/posts")
 async def get_user_posts(
     user_id: int,
+    current_user: OptionalUser = None,
     db: AsyncSession = Depends(get_db),
     cursor_id: Optional[int] = None,
     limit: int = 12,
 ):
     limit = min(limit, 30)
+    is_owner = (current_user and current_user.id == user_id)
+    if is_owner:
+        allowed_statuses = [PostStatus.ready, PostStatus.processing, PostStatus.failed]
+    else:
+        allowed_statuses = [PostStatus.ready]
+
     query = (
         select(Post)
         .options(selectinload(Post.media))
-        .where(Post.user_id == user_id, Post.status == PostStatus.ready)
+        .where(Post.user_id == user_id, Post.status.in_(allowed_statuses))
         .order_by(Post.id.desc())
     )
     if cursor_id:
@@ -125,6 +132,7 @@ async def get_user_posts(
             "id": p.id,
             "created_at": p.created_at.isoformat(),
             "post_type": p.post_type,
+            "status": p.status,
             "thumbnail_url": thumb,
         })
 
