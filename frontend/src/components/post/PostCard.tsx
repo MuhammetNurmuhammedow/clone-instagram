@@ -52,17 +52,21 @@ function PostCard({ post }: PostCardProps) {
   const likeMutation = useMutation({
     mutationFn: () => api.post(`/likes/${post.id}`),
     onMutate: () => {
+      // Optimistic update
       const newLiked = !liked;
       setLiked(newLiked);
-      setLikeCount((c) => c + (newLiked ? 1 : -1));
+      setLikeCount((c) => Math.max(0, c + (newLiked ? 1 : -1)));
     },
     onError: () => {
-      setLiked((l) => !l);
+      // Rollback
+      setLiked(post.is_liked);
       setLikeCount(post.like_count);
     },
     onSuccess: (data) => {
+      // Use server truth
       setLiked(data.data.is_liked);
       setLikeCount(data.data.like_count);
+      queryClient.invalidateQueries({ queryKey: ["feed"] });
     },
   });
 
@@ -98,9 +102,43 @@ function PostCard({ post }: PostCardProps) {
     mutationFn: () => api.delete(`/posts/${post.id}`),
     onSuccess: () => {
       setIsDeleting(false);
-      queryClient.invalidateQueries({ queryKey: ["feed"] });
-      queryClient.invalidateQueries({ queryKey: ["user-posts"] });
+      const removedId = post.id;
+
+      // Instantly remove post from infinite feed cache
+      queryClient.setQueriesData(
+        { queryKey: ["feed"], exact: false },
+        (old: any) => {
+          if (!old?.pages) return old;
+          return {
+            ...old,
+            pages: old.pages.map((page: any) => ({
+              ...page,
+              posts: (page.posts as any[]).filter((p) => p.id !== removedId),
+            })),
+          };
+        }
+      );
+
+      // Instantly remove from user-posts infinite cache
+      queryClient.setQueriesData(
+        { queryKey: ["user-posts"], exact: false },
+        (old: any) => {
+          if (!old?.pages) return old;
+          return {
+            ...old,
+            pages: old.pages.map((page: any) => ({
+              ...page,
+              posts: (page.posts as any[]).filter((p) => p.id !== removedId),
+            })),
+          };
+        }
+      );
+
+      queryClient.invalidateQueries({ queryKey: ["profile"] });
       queryClient.invalidateQueries({ queryKey: ["saved-posts"] });
+    },
+    onError: () => {
+      setIsDeleting(false);
     },
   });
 

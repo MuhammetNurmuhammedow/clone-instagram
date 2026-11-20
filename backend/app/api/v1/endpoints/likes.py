@@ -31,6 +31,11 @@ async def toggle_like(
     if not allowed:
         raise HTTPException(status_code=429, detail="Too many requests")
 
+    # Seed Redis like_count from DB if key is missing (cold cache)
+    r_count = await rs.get_like_count(post_id)
+    if r_count is None:
+        await rs.set_like_count(post_id, post.like_count)
+
     # Toggle in Redis (idempotent)
     liked_now, new_count = await rs.toggle_like(current_user.id, post_id)
 
@@ -55,7 +60,7 @@ async def toggle_like(
         post.like_count = new_count
 
     await db.commit()
-    # Invalidate post cache
+    # Invalidate post cache so feed reflects new count
     await rs.invalidate_post_cache(post_id)
 
     return LikeResponse(is_liked=liked_now, like_count=new_count)

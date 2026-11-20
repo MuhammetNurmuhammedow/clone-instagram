@@ -56,8 +56,9 @@ def key_rate_limit(user_id: int, action: str) -> str:
 
 async def toggle_like(user_id: int, post_id: int) -> tuple[bool, int]:
     """
-    Idempotent like/unlike using Redis SADD/SREM.
+    Idempotent like/unlike using Redis SADD/SREM + INCR/DECR.
     Returns (is_liked_now, new_count).
+    NOTE: Caller must ensure count_key is seeded from DB before calling this.
     """
     r = await get_redis()
     like_set_key = key_like_set(user_id)
@@ -69,17 +70,21 @@ async def toggle_like(user_id: int, post_id: int) -> tuple[bool, int]:
             try:
                 await pipe.watch(like_set_key, count_key)
                 is_liked = await pipe.sismember(like_set_key, post_id_str)
+                current_count = await pipe.get(count_key)
+                # Defensive: if count_key vanished between seed and now, treat as 0
+                base = int(current_count) if current_count is not None else 0
                 pipe.multi()
                 if is_liked:
                     pipe.srem(like_set_key, post_id_str)
-                    pipe.decr(count_key)
+                    pipe.set(count_key, max(0, base - 1))
                     liked_now = False
+                    new_count = max(0, base - 1)
                 else:
                     pipe.sadd(like_set_key, post_id_str)
-                    pipe.incr(count_key)
+                    pipe.set(count_key, base + 1)
                     liked_now = True
-                results = await pipe.execute()
-                new_count = max(0, int(results[-1]))
+                    new_count = base + 1
+                await pipe.execute()
                 return liked_now, new_count
             except aioredis.WatchError:
                 continue
