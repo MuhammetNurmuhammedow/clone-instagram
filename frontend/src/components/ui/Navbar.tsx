@@ -14,10 +14,13 @@ import {
   Bell,
   Send,
   User as UserIcon,
+  Crown,
+  Shield,
 } from "lucide-react";
 import CreatePostModal from "@/components/post/CreatePostModal";
 import NotificationsModal from "@/components/notifications/NotificationsModal";
 import AuthPromptModal from "@/components/ui/AuthPromptModal";
+import PremiumBadge from "@/components/ui/PremiumBadge";
 import { useAuthStore } from "@/store/authStore";
 import { useQuery } from "@tanstack/react-query";
 import api, { resolveMediaUrl } from "@/lib/api";
@@ -117,6 +120,22 @@ export default function Navbar() {
             label: "Oluştur",
             isAction: true,
           },
+          {
+            href: "/premium",
+            icon: Crown,
+            label: "Premium",
+            active: pathname.startsWith("/premium"),
+          },
+          ...(user?.is_admin
+            ? [
+                {
+                  href: "/admin",
+                  icon: Shield,
+                  label: "Admin Panel",
+                  active: pathname.startsWith("/admin"),
+                },
+              ]
+            : []),
         ]
       : [
           {
@@ -283,8 +302,9 @@ export default function Navbar() {
                   )}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs font-bold text-gray-900 dark:text-white truncate">
-                    {user?.username}
+                  <p className="text-xs font-bold text-gray-900 dark:text-white truncate inline-flex items-center gap-1">
+                    <span className="truncate">{user?.username}</span>
+                    <PremiumBadge isPremium={user?.is_premium} size="xs" />
                   </p>
                   <p className="text-[11px] text-gray-500 truncate">
                     {user?.full_name || "Profili Gör"}

@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, and_, or_, update
 from sqlalchemy.orm import selectinload
 
-from app.api.v1.deps import CurrentUser
+from app.api.v1.deps import CurrentUser, is_user_premium
 from app.db.database import get_db
 from app.models.models import Conversation, Message, User, Follow, Block
 from app.schemas.schemas import (
@@ -130,7 +130,7 @@ async def list_conversations(
         is_blocked_by_me = await _is_blocked(current_user.id, other_user.id, db)
         is_blocked_by_other = await _is_blocked(other_user.id, current_user.id, db)
         has_replied = await _has_replied(conv.id, other_user.id, db)
-        is_unlimited = is_mutual or has_replied
+        is_unlimited = is_mutual or has_replied or is_user_premium(current_user)
 
         # Count unread messages
         unread_res = await db.execute(
@@ -218,7 +218,7 @@ async def get_or_start_user_conversation(
 
     if conv:
         has_replied = await _has_replied(conv.id, target_user_id, db)
-        is_unlimited = is_mutual or has_replied
+        is_unlimited = is_mutual or has_replied or is_user_premium(current_user)
 
         # Mark incoming unread messages as read (only if not blocked by me)
         if not is_blocked_by_me:
@@ -233,14 +233,14 @@ async def get_or_start_user_conversation(
             )
             await db.commit()
 
-            # Fetch messages only if NOT blocked by me
+            # Fetch the LATEST 100 messages (then show them oldest → newest)
             msg_res = await db.execute(
                 select(Message)
                 .where(Message.conversation_id == conv.id)
-                .order_by(Message.created_at.asc())
+                .order_by(Message.created_at.desc(), Message.id.desc())
                 .limit(100)
             )
-            raw_msgs = msg_res.scalars().all()
+            raw_msgs = list(reversed(msg_res.scalars().all()))
 
             # Map raw messages by ID for fast reply snippet resolution
             msg_map = {m.id: m for m in raw_msgs}
@@ -286,7 +286,7 @@ async def get_or_start_user_conversation(
             sent_count = sent_res.scalar_one() or 0
             messages_left = max(0, NON_MUTUAL_MESSAGE_LIMIT - sent_count)
     else:
-        is_unlimited = is_mutual
+        is_unlimited = is_mutual or is_user_premium(current_user)
         if not is_unlimited:
             messages_left = NON_MUTUAL_MESSAGE_LIMIT
 
@@ -295,7 +295,7 @@ async def get_or_start_user_conversation(
         other_user=target_user_public,
         is_mutual=is_mutual,
         has_replied=has_replied,
-        is_unlimited=is_mutual or has_replied,
+        is_unlimited=is_mutual or has_replied or is_user_premium(current_user),
         messages_left=messages_left,
         is_blocked_by_me=is_blocked_by_me,
         is_blocked_by_other=is_blocked_by_other,
@@ -359,7 +359,7 @@ async def send_message(
 
     if conv:
         has_replied = await _has_replied(conv.id, target_user_id, db)
-        is_unlimited = is_mutual or has_replied
+        is_unlimited = is_mutual or has_replied or is_user_premium(current_user)
 
         if not is_unlimited:
             cnt_res = await db.execute(
@@ -435,7 +435,7 @@ async def send_message(
     await db.commit()
     await db.refresh(new_message)
 
-    is_unlimited = is_mutual or has_replied
+    is_unlimited = is_mutual or has_replied or is_user_premium(current_user)
     messages_left = None
     if not is_unlimited:
         messages_left = max(0, NON_MUTUAL_MESSAGE_LIMIT - (sent_count + 1))

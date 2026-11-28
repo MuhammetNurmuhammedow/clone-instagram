@@ -1,9 +1,9 @@
 """
 Pydantic v2 Schemas
 """
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional, List
-from pydantic import BaseModel, EmailStr, Field, field_validator, ConfigDict
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator, ConfigDict
 
 
 # ─────────────────────────── Auth Schemas ───────────────────────────────
@@ -41,7 +41,39 @@ class UserPublic(BaseModel):
     bio: Optional[str] = None
     avatar_url: Optional[str] = None
     is_private: bool = False
+    is_premium: bool = False
+    is_admin: bool = False
     created_at: Optional[datetime] = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def check_premium_expiry(cls, data):
+        now = datetime.now(timezone.utc)
+        if isinstance(data, dict):
+            if data.get("is_premium") and data.get("premium_expires_at") is not None:
+                exp = data["premium_expires_at"]
+                exp_dt = (
+                    datetime.fromisoformat(exp.replace("Z", "+00:00"))
+                    if isinstance(exp, str)
+                    else exp
+                )
+                if exp_dt.tzinfo is None:
+                    exp_dt = exp_dt.replace(tzinfo=timezone.utc)
+                if exp_dt <= now:
+                    return {**data, "is_premium": False}
+            return data
+
+        is_prem = bool(getattr(data, "is_premium", False))
+        exp = getattr(data, "premium_expires_at", None)
+        if is_prem and exp is not None:
+            exp_dt = exp if exp.tzinfo is not None else exp.replace(tzinfo=timezone.utc)
+            if exp_dt <= now:
+                return {
+                    k: (False if k == "is_premium" else getattr(data, k))
+                    for k in cls.model_fields
+                    if hasattr(data, k)
+                }
+        return data
 
     @field_validator("avatar_url", mode="before")
     @classmethod
@@ -50,7 +82,7 @@ class UserPublic(BaseModel):
             return None
         if isinstance(v, str) and not v.startswith("http://") and not v.startswith("https://"):
             from app.core.config import settings
-            clean = v.lstrip("/")
+            clean = v.replace("\\", "/").lstrip("/")
             if clean.startswith("media/"):
                 clean = clean[len("media/"):].lstrip("/")
             return f"{settings.MEDIA_URL}/{clean}"
@@ -66,6 +98,8 @@ class UserProfile(UserPublic):
     is_mutual: bool = False
     is_blocked_by_me: bool = False
     is_blocked_by_other: bool = False
+    premium_since: Optional[datetime] = None
+    premium_expires_at: Optional[datetime] = None
 
 
 class BlockResponse(BaseModel):
@@ -155,6 +189,7 @@ class LikeResponse(BaseModel):
 
 class CommentCreate(BaseModel):
     content: str = Field(..., min_length=1, max_length=500)
+    parent_id: Optional[int] = None
 
 
 class CommentOut(BaseModel):
@@ -163,9 +198,23 @@ class CommentOut(BaseModel):
     id: int
     user_id: int
     post_id: int
+    parent_id: Optional[int] = None
     content: str
+    like_count: int = 0
+    is_liked: bool = False
+    reply_count: int = 0
+    replies: List["CommentOut"] = []
     created_at: datetime
     author: Optional[UserPublic] = None
+
+
+CommentOut.model_rebuild()
+
+
+class CommentLikeResponse(BaseModel):
+    comment_id: int
+    is_liked: bool
+    like_count: int
 
 
 class CommentsResponse(BaseModel):
@@ -300,6 +349,169 @@ class SendMessageResponse(BaseModel):
     messages_left: Optional[int] = None
     is_blocked_by_me: bool = False
     is_blocked_by_other: bool = False
+
+
+# ─────────────────────────── Premium Schemas ────────────────────────────
+
+class PremiumActivateRequest(BaseModel):
+    plan: str = Field(default="monthly", pattern=r"^(monthly|yearly)$")
+
+
+class PremiumRequestCreate(BaseModel):
+    plan: str = Field(..., pattern=r"^(monthly|yearly)$")
+    payment_method: str = Field(default="card", pattern=r"^(card|bank_transfer|crypto)$")
+    note: Optional[str] = Field(None, max_length=500)
+
+
+class PremiumRequestOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    user_id: int
+    plan: str
+    price_usd: float
+    payment_method: str
+    note: Optional[str] = None
+    status: str
+    admin_note: Optional[str] = None
+    reviewed_at: Optional[datetime] = None
+    created_at: datetime
+
+
+class PremiumStatusResponse(BaseModel):
+    is_premium: bool
+    premium_since: Optional[datetime] = None
+    premium_expires_at: Optional[datetime] = None
+    benefits: List[str] = []
+    pending_request: Optional[PremiumRequestOut] = None
+
+
+class PremiumTopPost(BaseModel):
+    id: int
+    caption: Optional[str] = None
+    post_type: str
+    like_count: int
+    comment_count: int
+    thumbnail_url: Optional[str] = None
+    created_at: datetime
+
+
+class PremiumStatsResponse(BaseModel):
+    total_posts: int
+    total_likes_received: int
+    total_comments_received: int
+    total_saves_received: int
+    follower_count: int
+    following_count: int
+    top_posts: List[PremiumTopPost] = []
+
+
+# ─────────────────────────── Admin Schemas ──────────────────────────────
+
+class AdminStatsResponse(BaseModel):
+    total_users: int
+    active_users: int
+    banned_users: int
+    premium_users: int
+    admin_users: int
+    pending_premium_requests: int = 0
+    total_posts: int
+    ready_posts: int
+    processing_posts: int
+    failed_posts: int
+    total_comments: int
+    total_likes: int
+    total_stories: int
+    total_messages: int
+    new_users_24h: int
+    new_posts_24h: int
+
+
+class AdminPremiumRequestOut(PremiumRequestOut):
+    username: str
+    email: str
+    full_name: str
+    avatar_url: Optional[str] = None
+    is_premium: bool = False
+
+
+class AdminPremiumRequestsResponse(BaseModel):
+    requests: List[AdminPremiumRequestOut]
+    total: int
+    pending_count: int
+    page: int
+    pages: int
+
+
+class AdminPremiumDecisionRequest(BaseModel):
+    admin_note: Optional[str] = Field(None, max_length=300)
+
+
+class AdminUserOut(BaseModel):
+    id: int
+    username: str
+    email: str
+    full_name: str
+    avatar_url: Optional[str] = None
+    is_active: bool
+    is_admin: bool
+    is_premium: bool
+    premium_expires_at: Optional[datetime] = None
+    created_at: datetime
+    post_count: int = 0
+    follower_count: int = 0
+
+
+class AdminUsersResponse(BaseModel):
+    users: List[AdminUserOut]
+    total: int
+    page: int
+    pages: int
+
+
+class AdminUserUpdate(BaseModel):
+    is_active: Optional[bool] = None
+    is_premium: Optional[bool] = None
+    is_admin: Optional[bool] = None
+    premium_days: Optional[int] = Field(default=30, ge=0, le=3650)
+
+
+class AdminPostOut(BaseModel):
+    id: int
+    user_id: int
+    author_username: str
+    caption: Optional[str] = None
+    post_type: str
+    status: str
+    thumbnail_url: Optional[str] = None
+    like_count: int
+    comment_count: int
+    created_at: datetime
+
+
+class AdminPostsResponse(BaseModel):
+    posts: List[AdminPostOut]
+    total: int
+    page: int
+    pages: int
+
+
+class AdminCommentOut(BaseModel):
+    id: int
+    post_id: int
+    user_id: int
+    author_username: str
+    content: str
+    parent_id: Optional[int] = None
+    like_count: int = 0
+    created_at: datetime
+
+
+class AdminCommentsResponse(BaseModel):
+    comments: List[AdminCommentOut]
+    total: int
+    page: int
+    pages: int
 
 
 

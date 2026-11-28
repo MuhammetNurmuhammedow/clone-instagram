@@ -131,6 +131,18 @@ async def set_like_count(post_id: int, count: int) -> None:
     await r.set(key_like_count(post_id), count)
 
 
+async def sync_like_state(user_id: int, post_id: int, liked: bool, count: int) -> None:
+    """Mirror the authoritative (PostgreSQL) like state into Redis."""
+    r = await get_redis()
+    async with r.pipeline(transaction=True) as pipe:
+        if liked:
+            pipe.sadd(key_like_set(user_id), str(post_id))
+        else:
+            pipe.srem(key_like_set(user_id), str(post_id))
+        pipe.set(key_like_count(post_id), max(0, count))
+        await pipe.execute()
+
+
 # ─────────────────────────── COMMENT COUNTER ────────────────────────────
 
 async def incr_comment_count(post_id: int, delta: int = 1) -> int:
@@ -222,6 +234,14 @@ async def remove_from_feeds(follower_ids: list[int], post_id: int) -> None:
         await pipe.execute()
 
 
+async def remove_posts_from_feed(user_id: int, post_ids: list[int]) -> None:
+    """Remove many posts from a single user's feed in one round-trip."""
+    if not post_ids:
+        return
+    r = await get_redis()
+    await r.zrem(key_feed(user_id), *[str(pid) for pid in post_ids])
+
+
 async def get_feed_post_ids(
     user_id: int,
     cursor_score: Optional[float] = None,
@@ -284,6 +304,16 @@ async def get_cached_post(post_id: int) -> Optional[dict]:
 
 
 async def invalidate_post_cache(post_id: int) -> None:
+    """Drop only the cached post JSON. Counters are kept (they are the live source for counts)."""
+    try:
+        r = await get_redis()
+        await r.delete(key_post(post_id))
+    except Exception:
+        pass
+
+
+async def purge_post_keys(post_id: int) -> None:
+    """Remove every Redis key belonging to a post (used when the post is deleted)."""
     try:
         r = await get_redis()
         await r.delete(key_post(post_id), key_like_count(post_id), key_comment_count(post_id))

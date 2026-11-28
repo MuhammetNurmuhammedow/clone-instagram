@@ -1,6 +1,10 @@
 /** @type {import('next').NextConfig} */
+const internalApiUrl = (process.env.INTERNAL_API_URL || "http://localhost:8000").replace(/\/$/, "");
+
 const nextConfig = {
+  output: "standalone",
   images: {
+    unoptimized: true,
     remotePatterns: [
       {
         protocol: "http",
@@ -17,11 +21,11 @@ const nextConfig = {
     return [
       {
         source: "/api/:path*",
-        destination: "http://localhost:8000/api/:path*",
+        destination: `${internalApiUrl}/api/:path*`,
       },
       {
         source: "/media/:path*",
-        destination: "http://localhost:8000/media/:path*",
+        destination: `${internalApiUrl}/media/:path*`,
       },
     ];
   },

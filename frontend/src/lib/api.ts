@@ -1,5 +1,6 @@
 // Axios instance with auth interceptors
-import axios from "axios";
+import axios, { type AxiosError, type InternalAxiosRequestConfig } from "axios";
+import { useAuthStore } from "@/store/authStore";
 
 export const getApiBase = (): string => {
   if (process.env.NEXT_PUBLIC_API_URL) {
@@ -20,18 +21,27 @@ export const API_BASE = getApiBase();
 
 export const resolveMediaUrl = (path: string | undefined | null): string => {
   if (!path) return "";
+  // Normalise Windows path separators that may come from older DB rows
+  let url = path.replace(/\\/g, "/");
   if (typeof window !== "undefined") {
     // If running from phone or non-localhost, rewrite localhost:8000 to actual host
-    if (path.includes("localhost:8000") || path.includes("127.0.0.1:8000")) {
+    if (url.includes("localhost:8000") || url.includes("127.0.0.1:8000")) {
       const currentHost = window.location.hostname;
-      return path.replace(/localhost:8000|127\.0\.0\.1:8000/, `${currentHost}:8000`);
-    }
-    // Relative media path: can use relative or absolute
-    if (path.startsWith("/media/")) {
-      return path;
+      url = url.replace(/localhost:8000|127\.0\.0\.1:8000/, `${currentHost}:8000`);
     }
   }
-  return path;
+  return url;
+};
+
+const readStoredToken = (key: "accessToken" | "refreshToken"): string | null => {
+  if (typeof window === "undefined") return null;
+  const direct = localStorage.getItem(key === "accessToken" ? "access_token" : "refresh_token");
+  if (direct) return direct;
+  try {
+    const stored = localStorage.getItem("auth-storage");
+    if (stored) return JSON.parse(stored)?.state?.[key] ?? null;
+  } catch {}
+  return null;
 };
 
 export const api = axios.create({
@@ -42,20 +52,9 @@ export const api = axios.create({
 
 // Request interceptor: attach access token & fix FormData Content-Type
 api.interceptors.request.use((config) => {
-  if (typeof window !== "undefined") {
-    let token = localStorage.getItem("access_token");
-    if (!token) {
-      try {
-        const stored = localStorage.getItem("auth-storage");
-        if (stored) {
-          const parsed = JSON.parse(stored);
-          token = parsed?.state?.accessToken;
-        }
-      } catch {}
-    }
-    if (token) {
-      config.headers.Authorization = `Bearer ${token}`;
-    }
+  const token = readStoredToken("accessToken");
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`;
   }
 
   // When sending FormData, remove Content-Type so browser sets boundary automatically
@@ -66,38 +65,47 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
+// Single in-flight refresh request shared by all concurrent 401s.
+// Refresh tokens are rotated (one-time use) on the backend, so firing several
+// refresh calls in parallel would revoke each other and log the user out.
+let refreshPromise: Promise<string> | null = null;
+
+const refreshAccessToken = (): Promise<string> => {
+  if (!refreshPromise) {
+    const refreshToken = readStoredToken("refreshToken");
+    if (!refreshToken) return Promise.reject(new Error("No refresh token"));
+
+    refreshPromise = axios
+      .post(`${API_BASE}/api/v1/auth/refresh`, { refresh_token: refreshToken })
+      .then(({ data }) => {
+        // Keeps localStorage AND the persisted zustand store in sync
+        useAuthStore.getState().setTokens(data.access_token, data.refresh_token);
+        return data.access_token as string;
+      })
+      .finally(() => {
+        refreshPromise = null;
+      });
+  }
+  return refreshPromise;
+};
+
 // Response interceptor: auto-refresh on 401
 api.interceptors.response.use(
   (response) => response,
-  async (error) => {
-    const original = error.config;
-    if (error.response?.status === 401 && !original._retry) {
-      original._retry = true;
-      let refreshToken = localStorage.getItem("refresh_token");
-      if (!refreshToken) {
-        try {
-          const stored = localStorage.getItem("auth-storage");
-          if (stored) {
-            const parsed = JSON.parse(stored);
-            refreshToken = parsed?.state?.refreshToken;
-          }
-        } catch {}
-      }
+  async (error: AxiosError) => {
+    const original = error.config as (InternalAxiosRequestConfig & { _retry?: boolean }) | undefined;
+    const isAuthCall = original?.url?.includes("/auth/");
 
-      if (refreshToken) {
+    if (error.response?.status === 401 && original && !original._retry && !isAuthCall) {
+      original._retry = true;
+      if (readStoredToken("refreshToken")) {
         try {
-          const { data } = await axios.post(`${API_BASE}/api/v1/auth/refresh`, {
-            refresh_token: refreshToken,
-          });
-          localStorage.setItem("access_token", data.access_token);
-          localStorage.setItem("refresh_token", data.refresh_token);
-          original.headers.Authorization = `Bearer ${data.access_token}`;
+          const newAccess = await refreshAccessToken();
+          original.headers.Authorization = `Bearer ${newAccess}`;
           return api(original);
         } catch {
-          localStorage.removeItem("access_token");
-          localStorage.removeItem("refresh_token");
-          localStorage.removeItem("auth-storage");
-          window.location.href = "/login";
+          // Refresh failed → session is over
+          useAuthStore.getState().logout();
         }
       }
     }

@@ -7,6 +7,7 @@ import Link from "next/link";
 import { Users, UserPlus, UserCheck, Sparkles, Search, X } from "lucide-react";
 import api, { resolveMediaUrl } from "@/lib/api";
 import { useAuthStore } from "@/store/authStore";
+import PremiumBadge from "@/components/ui/PremiumBadge";
 import type { User } from "@/types";
 
 type FriendTab = "friends" | "suggestions" | "followers" | "following";
@@ -223,8 +224,9 @@ export default function FriendsPage() {
                     )}
                   </div>
                   <div className="min-w-0">
-                    <p className="font-semibold text-sm dark:text-white truncate hover:underline">
-                      {person.username}
+                    <p className="font-semibold text-sm dark:text-white truncate hover:underline inline-flex items-center gap-1">
+                      <span>{person.username}</span>
+                      <PremiumBadge isPremium={person.is_premium} size="xs" />
                     </p>
                     {person.full_name && (
                       <p className="text-xs text-gray-500 truncate">{person.full_name}</p>

@@ -18,6 +18,8 @@ type Quality = "auto" | "360p" | "720p" | "2k";
 function VideoPlayer({ variants, thumbnail, autoPlay = false, muted = true }: VideoPlayerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const hlsRef = useRef<Hls | null>(null);
+  const autoPlayRef = useRef(autoPlay);
+  autoPlayRef.current = autoPlay;
   const [quality, setQuality] = useState<Quality>("auto");
   const [isPlaying, setIsPlaying] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
@@ -50,7 +52,7 @@ function VideoPlayer({ variants, thumbnail, autoPlay = false, muted = true }: Vi
 
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
         setIsLoaded(true);
-        if (autoPlay) {
+        if (autoPlayRef.current) {
           video.play().catch(() => {});
         }
       });
@@ -75,7 +77,7 @@ function VideoPlayer({ variants, thumbnail, autoPlay = false, muted = true }: Vi
       video.src = masterUrl;
       video.addEventListener("loadedmetadata", () => {
         setIsLoaded(true);
-        if (autoPlay) {
+        if (autoPlayRef.current) {
           video.play().catch(() => {});
         }
       });
@@ -85,7 +87,18 @@ function VideoPlayer({ variants, thumbnail, autoPlay = false, muted = true }: Vi
       hlsRef.current?.destroy();
       hlsRef.current = null;
     };
-  }, [masterUrl, autoPlay]);
+  }, [masterUrl]);
+
+  // Play / pause on viewport change without destroying HLS instance
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (autoPlay) {
+      video.play().catch(() => {});
+    } else if (!video.paused) {
+      video.pause();
+    }
+  }, [autoPlay]);
 
   // Quality change
   useEffect(() => {

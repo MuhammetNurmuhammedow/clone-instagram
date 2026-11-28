@@ -20,8 +20,8 @@ async def create_notification(
     if recipient_id == sender_id:
         return None
 
-    # Deduplicate: skip if identical like/follow notification already exists
-    if type in ("like", "follow"):
+    # Deduplicate: skip if identical like/follow/comment_like notification already exists
+    if type in ("like", "follow", "comment_like"):
         query = select(Notification).where(
             Notification.recipient_id == recipient_id,
             Notification.sender_id == sender_id,
@@ -29,6 +29,8 @@ async def create_notification(
         )
         if post_id:
             query = query.where(Notification.post_id == post_id)
+        if type == "comment_like" and comment_text:
+            query = query.where(Notification.comment_text == comment_text[:250])
         existing = await db.execute(query)
         if existing.scalar_one_or_none():
             return None

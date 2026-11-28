@@ -1,58 +1,66 @@
 <div align="center">
 
-# 📸 Instagram Clone — High Performance & Full-Stack Social Network
+# 📸 Instagram Clone — Full-Stack Social Media Platform
 
-[![Next.js](https://img.shields.io/badge/Next.js-15.1.0-black?style=for-the-badge&logo=next.js)](https://nextjs.org/)
-[![React](https://img.shields.io/badge/React-19.0.0-blue?style=for-the-badge&logo=react)](https://react.dev/)
+[![Next.js](https://img.shields.io/badge/Next.js-15-black?style=for-the-badge&logo=next.js)](https://nextjs.org/)
+[![React](https://img.shields.io/badge/React-19-149ECA?style=for-the-badge&logo=react)](https://react.dev/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688?style=for-the-badge&logo=fastapi)](https://fastapi.tiangolo.com/)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-18.4-336791?style=for-the-badge&logo=postgresql)](https://www.postgresql.org/)
-[![Redis](https://img.shields.io/badge/Redis-8.10-DC382D?style=for-the-badge&logo=redis)](https://redis.io/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?style=for-the-badge&logo=typescript)](https://www.typescriptlang.org/)
-[![Tailwind CSS](https://img.shields.io/badge/Tailwind-3.4.1-38B2AC?style=for-the-badge&logo=tailwind-css)](https://tailwindcss.com/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-18-336791?style=for-the-badge&logo=postgresql)](https://www.postgresql.org/)
+[![Redis](https://img.shields.io/badge/Redis-8-DC382D?style=for-the-badge&logo=redis)](https://redis.io/)
+[![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=for-the-badge&logo=docker)](https://www.docker.com/)
+[![GitHub Actions](https://img.shields.io/badge/CI%2FCD-GitHub_Actions-2088FF?style=for-the-badge&logo=github-actions)](https://github.com/features/actions)
 [![FFmpeg](https://img.shields.io/badge/FFmpeg-fMP4_HLS-007808?style=for-the-badge&logo=ffmpeg)](https://ffmpeg.org/)
 
 <p align="center">
-  <b>Modern, asenkron ve mikroservis mimarisine sahip uçtan uca Instagram platformu.</b><br>
-  Netflix/YouTube düzeyinde fMP4 Adaptive HLS video akışı, Redis Fan-out besleme mimarisi, gerçek zamanlı DM kota yönetimi ve ARQ arka plan medya işleyicisi.
+  <b>Modern, asenkron, Docker destekli uçtan uca Instagram platformu.</b><br>
+  fMP4 Adaptive HLS video akışı, Redis Fan-Out besleme mimarisi, yanıtlanabilir ve beğenilebilir yorumlar,
+  kota kontrollü DM sistemi, Premium üyelik analitiği, Admin moderasyon paneli ve GitHub Actions CI/CD hattı.
 </p>
 
-[Özellikler](#-öne-çıkan-özellikler) • [Mimari](#-sistem-mimarisi) • [Teknoloji Yığını](#-teknoloji-yığını) • [Kurulum](#-kurulum-ve-çalıştırma) • [Canlı Dağıtım](#-canlı-dağıtım-production)
-
----
+[Özellikler](#-öne-çıkan-özellikler) • [Mimari](#-sistem-mimarisi) • [Teknoloji Yığını](#-teknoloji-yığını) • [Docker ile Kurulum](#-docker-compose-ile-hızlı-kurulum) • [Yerel Kurulum](#-yerel-geliştirme-docker-olmadan) • [Test & CI/CD](#-test-yük-testi-ve-cicd)
 
 </div>
 
+---
+
 ## 🌟 Öne Çıkan Özellikler
 
-### 🎥 Endüstri Standardı Medya Akışı (fMP4 HLS)
-- **Uyarlanabilir Bitrate (ABR):** 360p, 720p ve 1080p video varyantları.
-- **Düşük Gecikmeli Segmentasyon:** 2 saniyelik sabit GOP ve parçalı MP4 (`.m4s` + `init.mp4`) HLS v7 standardı.
-- **Donanım Hızlandırma:** Windows MediaFoundation (`h264_mf`) donanım kodlayıcısı ve CPU (`libx264`) otomatik fallback.
-- **Akıllı Mobil Oynatıcı:** Mobil cihazlarda bant genişliğini korumak için 360p ile anında başlama ve Safari/iOS yerel oynatıcı desteği.
-- **Görsel Optimizasyonu:** Pillow ile WebP formatına dönüştürme, 3 farklı çözünürlük (`small`, `medium`, `large`), EXIF rotasyon düzeltme ve GPS konum temizliği.
+### 🎥 Endüstri Standardı Medya & Video Akışı (fMP4 HLS)
+- **Uyarlanabilir Bitrate (ABR):** 360p, 720p ve 1080p çoklu çözünürlük varyantları; ses kanalı olmayan (audio-less) videolar için otomatik uyum.
+- **Parçalı MP4 (fMP4 HLS v7):** 2 saniyelik sabit GOP, `init.mp4` + `.m4s` segmentleri ve akıllı mobil oynatıcı (`hls.js` + iOS Safari yerel desteği).
+- **Donanım Hızlandırma & Fallback:** Windows MediaFoundation (`h264_mf`) ve CPU (`libx264`) desteği.
+- **Görsel İşleme ve Gizlilik:** Pillow ile `small` / `medium` / `large` WebP üretimi, EXIF yön düzeltmesi, GPS/EXIF meta veri temizliği ve MIME + magic bytes doğrulaması.
 
-### ⚡ Yüksek Hızlı Akış (Feed) ve Veri Mimarisi
-- **Fan-Out on Write:** Gönderi yayınlandığı an takipçilerin Redis Sorted Set (`feed:{user_id}`) akışlarına tek işlemde dağıtılır.
-- **Sıfır N+1 Sorgu:** Redis `MGET`, pipeline ve PostgreSQL toplu `IN` sorguları ile tek seferde veri yükleme (`_posts_to_out_batch`).
-- **Sanal Liste (Virtual Scrolling):** Binlerce gönderinin DOM'u kasmadan akması için `react-virtuoso` entegrasyonu.
+### ⚡ Yüksek Hızlı Akış (Feed) ve Etkileşim
+- **Fan-Out on Write:** Gönderiler yayınlandığı anda takipçilerin Redis Sorted Set (`feed:{user_id}`) akışlarına dağıtılır; silinen gönderiler anında akıştan temizlenir.
+- **Atomik Redis İşlemleri:** Beğeni toggle işlemleri yarış durumunu (race condition) önlemek için atomik Lua script ile yürütülür; N+1 sorgusuz toplu yükleme yapılır.
+- **Sanal Liste (Virtual Scrolling):** `react-virtuoso` ile uzun akışlarda akıcı kaydırma deneyimi.
+- **Gelişmiş Yorum Sistemi (`CommentSection`):** Yorumlara yanıt verme (düzleştirilmiş thread yapısı), yorum beğenme/beğeniyi geri alma ve silme işlemlerinde kaskad `comment_count` senkronizasyonu.
 
-### 💬 Gelişmiş Doğrudan Mesajlaşma (Direct Messages)
-- **Sosyal Güvenlik ve Spam Önleme:** Karşılıklı takip etmeyen (non-mutual) kullanıcılar için sıkı **3 mesaj kotası**.
-- **Otomatik Kota Kaldırma:** Alıcı kullanıcı cevap verdiğinde veya kullanıcılar karşılıklı takipleştiğinde kota kalkar, sınırsız sohbete dönüşür.
-- **Çift Yönlü Engelleme (Block/Unblock):** Engellenen kullanıcının mesaj göndermesi engellenir; engelleyen kişi sohbet geçmişini unblock edene kadar görüntüleyemez.
-- **Yanıtlama (Reply):** Mesajlara alıntı yaparak cevap verme (`reply_to_id` ve snippet kartı).
-- **Okundu Bilgisi ve Canlı Sayaç:** Okunmamış mesajlar anlık sayaç rozetiyle bildirim çubuğunda gösterilir.
+### 💬 Doğrudan Mesajlaşma (Direct Messages)
+- **Akıllı Spam Koruması:** Karşılıklı takipleşmeyen kullanıcılar için **3 mesaj kotası** (Premium kullanıcılar için bu limit kalkar).
+- **Otomatik Kota Kaldırma:** Alıcı yanıt verdiğinde veya kullanıcılar karşılıklı takipleştiğinde sohbet sınırsız hale gelir.
+- **Yanıtlama, Engelleme ve Okundu Bilgisi:** Mesaj alıntılama (`reply_to_id`), çift yönlü engelleme (block/unblock) ve gerçek zamanlı okunmamış mesaj sayacı.
 
-### ⏳ 24 Saatlik Hikayeler (Stories)
-- **Dikey Mobil Format:** 9:16 (720x1280) Instagram formatında fotoğraf ve video hikaye yükleme.
-- **Otomatik Disk ve Veritabanı Temizliği:** ARQ Cron Worker her saat başı (`cron(minute=0)`) süresi dolan hikayeleri hem diskten hem veritabanından kalıcı olarak temizler.
-- **Worker Çökme Koruması:** Sunucu kapandığında yarım kalan video/fotoğraf görevleri worker yeniden başladığında otomatik kurtarılır (`worker_startup`).
+### ⏳ Hikayeler (Stories) ve ARQ Worker
+- **Dikey Mobil Format:** 9:16 (720×1280) fotoğraf ve video hikayeler.
+- **Standart ve Premium Limitleri:** Standart hesaplarda 24 saat aktiflik; Premium hesaplarda **48 saate kadar** aktiflik ve **100 MB** hikaye yükleme limiti.
+- **Otomatik Temizlik & Çökme Koruması:** ARQ Cron Worker her saat başı süresi dolan hikayeleri veritabanından ve diskten temizler; worker başlangıcında yarıda kalan medya işleri otomatik kurtarılır (`worker_startup`).
 
-### 🛡️ Kurumsal Seviye Güvenlik
-- **Modern Kriptografi:** 2020'den beri güncellenmeyen `passlib` yerine saf C-binding `bcrypt` (12-round salt).
-- **JWT & Token Rotasyonu:** `python-jose` yerine modern `PyJWT`. Refresh token'lar Redis üzerinde `jti` bazlı saklanır ve her yenilemede rotasyona uğrar (Replay attack koruması).
-- **Hız Sınırlama (Rate Limiting):** Redis tabanlı token bucket ile brute-force ve flood koruması.
-- **Dinamik CORS & Ağ Desteği:** Localhost, Yerel Wi-Fi ağı (ev/okul) ve Canlı domain adreslerine tam uyumlu esnek CORS politikası.
+### 👑 Premium Üyelik (`/premium`)
+- **Plan Yönetimi:** Aylık (`monthly`) ve yıllık (`yearly`) abonelik aktivasyonu, süre uzatma ve iptal (`/api/v1/premium/*`).
+- **Ayrıcalıklar:** Profil, gönderi ve yorumlarda altın **Premium Rozeti** (`PremiumBadge`), karşılıklı takip olmadan sınırsız DM, 48 saat / 100 MB hikaye desteği.
+- **İçerik Üretici İstatistikleri (`/api/v1/premium/stats`):** Toplam gönderi, alınan beğeni/yorum/kaydetme sayıları, takipçi metrikleri ve en çok etkileşim alan ilk 5 gönderi.
+
+### 🛡️ Admin Paneli (`/admin`)
+- **RBAC Koruması & İlk Kullanıcı Bootstrap:** `is_admin` yetki kontrolü (kendi hesabını devre dışı bırakma, silme veya admin yetkisini kaldırma engeli korumalı); migration `006` ilk kayıtlı kullanıcıyı otomatik admin yapar.
+- **Platform KPI Özeti (`/api/v1/admin/stats`):** Toplam/aktif/yasaklı/premium/admin kullanıcı sayıları, gönderi durumları (`ready`, `processing`, `failed`), son 24 saatteki yeni kullanıcı ve gönderiler.
+- **Tam Moderasyon:** Kullanıcı arama ve filtreleme (`all`, `premium`, `banned`, `admin`), banlama/açma, admin/premium yetkisi verme, gönderi ve yorum silme (disk dosyaları + Redis cache temizliği dahil).
+
+### 🔐 Güvenlik Mimarisi
+- **Modern Kriptografi:** `passlib` yerine doğrudan C-binding `bcrypt` (12-round salt).
+- **JWT & Token Rotasyonu:** `PyJWT` ve Redis üzerinde `jti` tabanlı tek kullanımlık refresh token rotasyonu (replay attack koruması).
+- **Rate Limiting & Dinamik CORS:** Redis token bucket hız sınırlaması ve localhost, yerel Wi-Fi ağı ve canlı domain uyumlu CORS ayarları.
 
 ---
 
@@ -62,49 +70,50 @@
 flowchart TD
     subgraph Clients [İstemciler]
         Web[Masaüstü Web]
-        Mobile[Mobil Tarayıcı / Wi-Fi]
+        Mobile[Mobil Tarayıcı / LAN]
     end
 
-    subgraph ProxyLayer [Ters Vekil / Reverse Proxy]
-        Proxy[Caddy / Nginx :80 / :443]
+    subgraph ProxyLayer [Ters Vekil - Opsiyonel]
+        Proxy[Nginx / Caddy :80 / :443]
     end
 
     subgraph FrontendApp [Next.js 15 + React 19]
-        NextServer[Next.js App Router :3000]
+        NextServer[Next.js Standalone :3000]
         HlsPlayer[HLS.js Adaptif Oynatıcı]
-        ZustandStore[Zustand Auth Store]
-        ReactQuery[TanStack Server Cache]
+        UI[Feed, Story, DM, Premium & Admin UI]
     end
 
     subgraph BackendApp [FastAPI Core :8000]
-        FastAPI[FastAPI Asenkron REST Motoru]
-        Security[PyJWT & Bcrypt]
-        FeedEngine[Fan-Out Dağıtım Motoru]
+        FastAPI[FastAPI Async REST API]
+        Security[PyJWT & Bcrypt + RBAC]
+        FeedEngine[Redis Fan-Out & Lua Counters]
     end
 
-    subgraph WorkerLayer [Asenkron Arka Plan]
+    subgraph WorkerLayer [ARQ Arka Plan İşleyicisi]
         ARQ[ARQ Worker]
-        FFmpeg[FFmpeg HW H.264 Encoder]
-        Pillow[Pillow WebP Motoru]
-        Cron[Hikaye Temizlik Cronu]
+        FFmpeg[FFmpeg H.264 fMP4 HLS]
+        Pillow[Pillow WebP & EXIF Temizleyici]
+        Cron[Saatlik Hikaye Temizlik Cronu]
     end
 
     subgraph StorageLayer [Veri ve Medya Deposu]
-        PostgreSQL[(PostgreSQL 18 DB)]
+        PostgreSQL[(PostgreSQL 18)]
         Redis[(Redis 8 Önbellek & Kuyruk)]
-        Disk[(Yerel / Canlı Medya Deposu)]
+        Disk[(./media Disk Deposu)]
     end
 
     Clients --> Proxy
     Proxy -->|/ -> :3000| NextServer
     Proxy -->|/api/* -> :8000| FastAPI
-    Proxy -->|/media/* -> Statik Disk| Disk
+    Proxy -->|/media/* -> Disk| Disk
 
-    NextServer --> FastAPI
+    Clients -.->|Doğrudan Geliştirme / Docker| NextServer
+    NextServer -->|/api/* & /media/* Rewrite| FastAPI
+
     FastAPI --> Security
     FastAPI --> PostgreSQL
     FastAPI --> Redis
-    FastAPI -->|Medya İşi Kuyruğa Ekle| Redis
+    FastAPI -->|Medya İşi Ekle| Redis
 
     Redis -->|İşleri Tüket| ARQ
     ARQ --> FFmpeg
@@ -113,121 +122,186 @@ flowchart TD
     FFmpeg --> Disk
     Pillow --> Disk
     Cron -->|Süresi Dolanları Sil| Disk
-    Cron -->|Veritabanından Düş| PostgreSQL
+    Cron -->|Kayıtları Düş| PostgreSQL
     ARQ -->|Takipçilere Dağıt| FeedEngine
     FeedEngine -->|ZADD feed:user_id| Redis
-    HlsPlayer -->|HLS fMP4 Çek| Disk
+    HlsPlayer -->|fMP4 HLS Akışı| Disk
 ```
 
 ---
 
 ## 💻 Teknoloji Yığını
 
-| Katman | Kütüphaneler & Araçlar |
+| Katman | Teknolojiler |
 |---|---|
-| **Frontend** | Next.js 15 (App Router), React 19, TypeScript 5, Tailwind CSS, TanStack Query v5, Zustand v5, HLS.js, Lucide React, React Virtuoso |
-| **Backend** | Python 3.12+, FastAPI, Uvicorn, SQLAlchemy 2.0 (Async), Pydantic v2, Alembic, PyJWT, Bcrypt, Aiofiles, Structlog |
-| **Veritabanı & Önbellek** | PostgreSQL 18 (`pg_trgm` fuzzy text search), Redis 8 (Sorted Sets, String Counters, In-Memory Streams) |
-| **Medya İşleme** | FFmpeg (Windows MediaFoundation `h264_mf` / `libx264`), Pillow (PIL) |
-| **Görev Kuyruğu** | ARQ (AsyncIO Redis Queue) + Arka Plan Cron |
-| **DevOps & Sunucu** | Caddyfile (Otomatik SSL / HTTP3), Nginx, Batch & Shell başlatıcı betikler |
-| **Yük Testi** | Locust 2.32+ |
+| **Frontend** | Next.js 15 (App Router, `standalone`), React 19, TypeScript 5, Tailwind CSS 3, TanStack Query v5, Zustand v5, Axios, HLS.js, React Virtuoso, Lucide React |
+| **Backend** | Python 3.12+, FastAPI, Uvicorn, SQLAlchemy 2.0 (Async + `asyncpg`), Alembic (6 migration), Pydantic v2, PyJWT, Bcrypt, Aiofiles, Structlog |
+| **Veritabanı & Önbellek** | PostgreSQL 18 (`pg_trgm` trigram arama), Redis 8 (Sorted Sets, Lua atomik sayaçlar, Rate Limiting, ARQ kuyruğu) |
+| **Medya & Worker** | ARQ (`AsyncIO Redis Queue`), FFmpeg / FFprobe (`h264_mf` / `libx264`), Pillow (WebP & EXIF) |
+| **DevOps & CI/CD** | Docker & Docker Compose, Nginx (`deploy/nginx.docker.conf`, `deploy/nginx.conf`), Caddy (`deploy/Caddyfile`), GitHub Actions (CI + GHCR CD) |
+| **Test** | `pytest` + `pytest-asyncio` + `httpx` (`ASGITransport`), Locust `2.32+` |
 
 ---
 
-## 🚀 Kurulum ve Çalıştırma
+## 🐳 Docker Compose ile Hızlı Kurulum
 
 ### Gereksinimler
-- **Node.js** (v20 veya üzeri) & **npm**
-- **Python** (3.12 veya üzeri)
-- **PostgreSQL 18**
-- **Redis 8**
-- **FFmpeg & FFprobe** (Sistem PATH'ine ekli olmalı)
+- **Docker** ve **Docker Compose** (v2+)
 
-### 1. Depoyu Klonlayın
+### 1. Ortam Değişkenlerini Hazırlayın (Opsiyonel)
+Varsayılan ayarlar doğrudan yerel çalışma için hazırdır. Özel ayar yapmak isterseniz şablonu kopyalayın:
+
 ```bash
-git clone https://github.com/MuhammetNurmuhammedow/clone-instagram.git
-cd clone-instagram
+cp .env.docker.example .env
+# .env içindeki SECRET_KEY ve POSTGRES_PASSWORD değerlerini güncelleyebilirsiniz
 ```
 
-### 2. Backend Kurulumu
+### 2. Tüm Servisleri Derleyip Başlatın
+
+```bash
+docker compose up -d --build
+```
+
+> **Not:** `backend` konteyneri başlarken [entrypoint.sh](backend/entrypoint.sh) üzerinden `alembic upgrade head` komutunu otomatik çalıştırır ve `/media` alt klasörlerini oluşturur.
+
+### 3. (Opsiyonel) Nginx Reverse Proxy ile Port 80'den Yayınlayın
+`/api/*`, `/media/*` (uzun süreli immutable cache başlıklarıyla) ve Next.js arayüzünü tek portta (`http://localhost`) birleştirmek için:
+
+```bash
+docker compose --profile proxy up -d --build
+```
+
+### Sık Kullanılan Docker Komutları
+
+```bash
+# Konteyner durumlarını ve healthcheck sonuçlarını kontrol et
+docker compose ps
+
+# Canlı logları izle
+docker compose logs -f backend worker frontend
+
+# Bir kullanıcıya admin yetkisi ver veya geri al
+docker compose exec backend python scripts/set_admin.py <kullanici_adi>
+docker compose exec backend python scripts/set_admin.py <kullanici_adi> --revoke
+
+# Redis önbelleğini ve feed'leri PostgreSQL'den yeniden doldur
+docker compose exec backend python scripts/warm_cache.py
+
+# Servisleri durdur (veritabanı ve Redis verileri korunur)
+docker compose down
+
+# Tüm verileri (PostgreSQL + Redis volume'ları dahil) sıfırla
+docker compose down -v
+```
+
+---
+
+## 🛠️ Yerel Geliştirme (Docker Olmadan)
+
+### Gereksinimler
+- **Node.js 20+** & **npm**
+- **Python 3.12+**
+- **PostgreSQL 18**
+- **Redis 8**
+- **FFmpeg & FFprobe** (sistem `PATH` üzerinde)
+
+### 1. Backend Kurulumu
 ```bash
 cd backend
-
-# Sanal ortam oluşturun ve aktif edin
 python -m venv .venv
+
 # Windows:
 .venv\Scripts\activate
-# Linux/macOS:
+# Linux / macOS:
 source .venv/bin/activate
 
-# Bağımlılıkları yükleyin
 pip install -r requirements.txt
-
-# Çevre değişkenlerini yapılandırın
 cp .env.example .env
-# .env dosyasındaki veritabanı parolanızı ve gizli anahtarınızı düzenleyin
-
-# Veritabanı tablolarını güncelleyin
 alembic upgrade head
 ```
 
-### 3. Frontend Kurulumu
+### 2. Frontend Kurulumu
 ```bash
-cd ../frontend
-
-# Bağımlılıkları yükleyin
+cd frontend
 npm install
-
-# .env.local yapılandırması
 echo "NEXT_PUBLIC_API_URL=http://localhost:8000" > .env.local
 ```
 
-### 4. Tek Tıkla Başlatma (Windows)
-Tüm servisleri (PostgreSQL, Redis, FastAPI, ARQ Worker, Next.js) tek bir komutla ayağa kaldırın:
-```cmd
-run_local.bat
-```
-
-> **Linux / macOS kullanıcıları için:**
-> ```bash
-> chmod +x run_local.sh
-> ./run_local.sh
-> ```
+### 3. Tek Komutla Başlatma
+- **Windows:**
+  ```cmd
+  run_local.bat
+  ```
+- **Linux / macOS:**
+  ```bash
+  chmod +x run_local.sh
+  ./run_local.sh
+  ```
 
 ---
 
-## 🌐 Varsayılan Portlar ve Erişim
+## 🌐 Portlar ve Uygulama Sayfaları
+
+### Varsayılan Servis Portları
 
 | Servis | Adres | Açıklama |
 |---|---|---|
-| **Frontend Web** | [http://localhost:3000](http://localhost:3000) | Kullanıcı Arayüzü |
-| **Backend API** | [http://localhost:8000](http://localhost:8000) | REST API Sunucusu |
-| **API Dokümantasyonu** | [http://localhost:8000/docs](http://localhost:8000/docs) | Swagger UI Dokümanı |
-| **PostgreSQL** | `localhost:5432` | Ana İlişkisel Veritabanı |
-| **Redis** | `localhost:6379` | Önbellek ve ARQ Kuyruğu |
+| **Frontend Web** | `http://localhost:3000` | Next.js kullanıcı arayüzü |
+| **Backend API** | `http://localhost:8000` | FastAPI REST API (`GET /health`) |
+| **API Dokümantasyonu** | `http://localhost:8000/docs` | Swagger UI (`DEBUG=true` iken aktif) |
+| **Nginx Proxy (`--profile proxy`)** | `http://localhost` | Tek port üzerinden Frontend + API + Medya |
+| **PostgreSQL** | `localhost:5432` | Ana ilişkisel veritabanı |
+| **Redis** | `localhost:6379` | Önbellek, sayaçlar ve ARQ kuyruğu |
+
+### Frontend Rotaları
+
+| Rota | Açıklama |
+|---|---|
+| `/` | Ana akış (Feed) ve Hikaye şeridi |
+| `/explore` | Keşfet sayfası |
+| `/search` | Kullanıcı ve gönderi arama |
+| `/direct` (ve `/messages`) | Doğrudan mesajlaşma (DM) |
+| `/friends` | Arkadaşlar ve takip önerileri |
+| `/profile` & `/profile/[username]` | Profil, gönderiler, kaydedilenler |
+| `/p/[id]` | Tekil gönderi ve yorum detay sayfası |
+| `/premium` | Premium üyelik ve içerik üretici istatistikleri |
+| `/admin` | Admin KPI ve moderasyon paneli |
 
 ---
 
-## 🧪 Yük ve Performans Testi (Load Testing)
+## 🧪 Test, Yük Testi ve CI/CD
 
-Sistem `locust` entegrasyonu ile yüzlerce eşzamanlı kullanıcı altında test edilebilir:
+### Backend Entegrasyon Testleri (`pytest`)
+Test paketi ([test_api.py](backend/tests/test_api.py)) gerçek PostgreSQL ve Redis üzerinde Auth/Token rotasyonu, profil/avatar doğrulama, beğeni/yorum/yanıt kaskad silme, Premium akışı ve Admin RBAC kurallarını test eder:
 
+```bash
+cd backend
+pytest -v
+```
+
+### Yük ve Performans Testi (`Locust`)
 ```bash
 cd locust
 locust -f locustfile.py --host=http://localhost:8000
 ```
-Tarayıcınızdan `http://localhost:8089` adresini açarak simüle edilecek kullanıcı sayısını ve istek oranını belirleyebilirsiniz.
+Tarayıcıdan `http://localhost:8089` adresini açarak eşzamanlı kullanıcı senaryolarını çalıştırabilirsiniz.
+
+### GitHub Actions CI/CD
+- **CI (`.github/workflows/ci.yml`):** `main` / `master` push ve pull request'lerde sırasıyla:
+  1. `backend-test`: PostgreSQL 18 + Redis 8 servisleri ile `alembic upgrade head` ve `pytest -v`.
+  2. `frontend-check`: `npx tsc --noEmit` ve `npm run build`.
+  3. `docker-build`: `docker compose config --quiet` doğrulaması ile backend ve frontend Docker imajlarının build testi.
+- **CD (`.github/workflows/cd.yml`):** `v*` etiketleri (`git tag v1.0.0`) veya manuel tetiklemede (`workflow_dispatch`) backend ve frontend imajlarını `ghcr.io/<owner>/instaclone-backend` ve `ghcr.io/<owner>/instaclone-frontend` olarak yayınlar.
 
 ---
 
 ## 🌍 Canlı Dağıtım (Production)
 
-Proje kök dizininde canlı ortama geçiş için hazır yapılandırma şablonları bulunur:
-
-1. **`deploy/Caddyfile`:** Let's Encrypt ile tek satırda otomatik SSL sertifikası üretir, frontend ve backend'i tek domain altında toplar, `/media/` dosyalarını Python'a uğratmadan yüksek hızda 1 yıllık `Cache-Control: immutable` başlığıyla sunar.
-2. **`deploy/nginx.conf`:** Alternatif kurumsal Nginx ters vekil konfigürasyonu.
-3. **`.env.production.example`:** Canlı ortam için optimize edilmiş veritabanı bağlantı havuzu ve gizli anahtar ayarları.
+Canlı sunucu kurulumu için hazır yapılandırmalar:
+- [docker-compose.yml](docker-compose.yml) & [.env.docker.example](.env.docker.example): Container tabanlı dağıtım.
+- [deploy/nginx.docker.conf](deploy/nginx.docker.conf): Docker `--profile proxy` Nginx yapılandırması (500M upload limiti, 180s proxy timeout, immutable medya önbelleği).
+- [deploy/Caddyfile](deploy/Caddyfile): Otomatik Let's Encrypt HTTPS/HTTP3 ters vekil şablonu.
+- [deploy/nginx.conf](deploy/nginx.conf) & [.env.production.example](.env.production.example): Sunucu üzerinde doğrudan kurulum şablonları.
 
 ---
 
@@ -235,45 +309,64 @@ Proje kök dizininde canlı ortama geçiş için hazır yapılandırma şablonla
 
 ```text
 clone-instagram/
+├── .github/workflows/
+│   ├── ci.yml                     # Pytest + TypeScript/Next build + Docker build CI
+│   └── cd.yml                     # GHCR imaj yayınlama CD hattı
 ├── backend/
-│   ├── alembic/              # Veritabanı şema versiyonları (5 migration)
+│   ├── alembic/
+│   │   ├── env.py
+│   │   └── versions/              # 001_initial .. 006_admin_premium_comments
 │   ├── app/
-│   │   ├── api/v1/endpoints/ # Auth, Posts, Likes, Comments, DM, Stories vb.
-│   │   ├── core/             # Güvenlik (PyJWT, Bcrypt), ayarlar ve loglama
-│   │   ├── db/               # SQLAlchemy async engine & Redis bağlantısı
-│   │   ├── models/           # ORM modelleri
-│   │   ├── schemas/          # Pydantic v2 veri şemaları
-│   │   ├── services/         # Redis fan-out, counter ve bildirim servisleri
-│   │   └── worker/           # ARQ HLS FFmpeg & Pillow medya worker'ı
-│   └── requirements.txt      # Backend bağımlılıkları
+│   │   ├── api/v1/
+│   │   │   ├── deps.py            # Auth, CurrentUser, AdminUser & Premium yardımcıları
+│   │   │   ├── router.py          # Tüm API v1 yönlendiricileri
+│   │   │   └── endpoints/         # auth, users, posts, likes, comments, follows,
+│   │   │                          # search, notifications, stories, messages, premium, admin
+│   │   ├── core/                  # Ayarlar, PyJWT/Bcrypt güvenlik, structlog
+│   │   ├── db/                    # Async SQLAlchemy engine & Redis istemcisi
+│   │   ├── models/                # ORM modelleri
+│   │   ├── schemas/               # Pydantic v2 şemaları
+│   │   ├── services/              # Redis Lua/Fan-out ve bildirim servisleri
+│   │   └── worker/                # ARQ FFmpeg fMP4 HLS & Pillow WebP worker + Cron
+│   ├── scripts/
+│   │   ├── set_admin.py           # Admin rolü verme / geri alma CLI aracı
+│   │   └── warm_cache.py          # Redis sayaç ve feed önbelleği ısıtma aracı
+│   ├── tests/
+│   │   └── test_api.py            # Uçtan uca asenkron API entegrasyon testleri
+│   ├── Dockerfile
+│   ├── entrypoint.sh
+│   ├── pytest.ini
+│   └── requirements.txt
 ├── frontend/
+│   ├── public/
 │   ├── src/
-│   │   ├── app/              # Next.js 15 App Router sayfaları
-│   │   ├── components/       # Feed, Story, VideoPlayer, Direct DM bileşenleri
-│   │   ├── hooks/            # Özel React kancaları
-│   │   ├── lib/              # Dinamik host algılayıcılı Axios API istemcisi
-│   │   ├── store/            # Zustand global oturum yönetimi
-│   │   └── types/            # TypeScript tip tanımları
-│   └── package.json          # Frontend bağımlılıkları
-├── deploy/                   # Caddyfile ve Nginx prod yapılandırmaları
-├── locust/                   # Performans ve yük testi senaryoları
-├── media/                    # HLS segmentleri, WebP fotoğraflar ve hikayeler
-├── scripts/                  # Servis başlatma batch betikleri
-├── run_local.bat             # Tek tıkla tüm sistemi başlatan orkestratör
-└── README.md                 # Proje dokümantasyonu
+│   │   ├── app/                   # Next.js 15 App Router (feed, explore, search,
+│   │   │                          # direct, friends, profile, p/[id], premium, admin)
+│   │   ├── components/            # PostCard, CommentSection, Story, VideoPlayer,
+│   │   │                          # Navbar, PremiumBadge vb.
+│   │   ├── lib/                   # Dinamik host algılayıcılı Axios istemcisi
+│   │   ├── store/                 # Zustand auth store
+│   │   └── types/                 # TypeScript tip tanımları
+│   ├── Dockerfile
+│   ├── next.config.mjs            # Standalone build + /api & /media rewrite kuralları
+│   └── package.json
+├── deploy/                        # Nginx (Docker & bare-metal) ve Caddyfile şablonları
+├── locust/                        # Yük testi senaryoları
+├── media/                         # Kalıcı medya deposu (hls, photos, stories, uploads)
+├── scripts/                       # Yerel Windows başlatma yardımcı betikleri
+├── docker-compose.yml             # Postgres 18, Redis 8, Backend, Worker, Frontend, Nginx
+├── .env.docker.example
+├── .env.production.example
+├── run_local.bat
+└── run_local.sh
 ```
 
 ---
 
-## 👤 Geliştirici & Yazar
+## 👤 Geliştirici & Lisans
 
-**Muhammet Nurmuhammedov**  
-- **GitHub:** [@MuhammetNurmuhammedow](https://github.com/MuhammetNurmuhammedow)  
-- **E-posta:** nurmuhammedowmuhammet06@gmail.com  
+**Muhammet Nurmuhammedov**
+- **GitHub:** [@MuhammetNurmuhammedow](https://github.com/MuhammetNurmuhammedow)
+- **E-posta:** nurmuhammedowmuhammet06@gmail.com
 
----
-
-<div align="center">
-  <sub>Lisans: MIT. Eğitim ve araştırma amaçlı geliştirilmiştir.</sub>
-</div>
-
+<sub>Lisans: MIT — Eğitim ve araştırma amaçlı geliştirilmiştir.</sub>

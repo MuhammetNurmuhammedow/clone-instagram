@@ -10,6 +10,7 @@ import type { StoryUserGroup } from "@/types";
 import CreateStoryModal from "./CreateStoryModal";
 import StoryViewer from "./StoryViewer";
 import AuthPromptModal from "@/components/ui/AuthPromptModal";
+import PremiumBadge from "@/components/ui/PremiumBadge";
 
 export default function StoryTray() {
   const { user: currentUser, isAuthenticated } = useAuthStore();
@@ -129,8 +130,9 @@ export default function StoryTray() {
                         )}
                       </div>
                     </div>
-                    <span className="text-[11px] font-medium text-gray-700 dark:text-gray-300 truncate max-w-[70px]">
-                      {g.user.username}
+                    <span className="text-[11px] font-medium text-gray-700 dark:text-gray-300 truncate max-w-[76px] inline-flex items-center gap-0.5">
+                      <span className="truncate">{g.user.username}</span>
+                      <PremiumBadge isPremium={g.user.is_premium} size="xs" />
                     </span>
                   </div>
                 );

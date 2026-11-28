@@ -6,6 +6,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { Search, X, Film, Image as ImageIcon } from "lucide-react";
 import api, { resolveMediaUrl } from "@/lib/api";
+import PremiumBadge from "@/components/ui/PremiumBadge";
 import type { SearchResponse } from "@/types";
 
 function useDebounce<T>(value: T, delay: number): T {
@@ -101,7 +102,10 @@ export default function SearchPage() {
                       )}
                     </div>
                     <div className="min-w-0">
-                      <p className="font-semibold text-sm dark:text-white truncate">{user.username}</p>
+                      <p className="font-semibold text-sm dark:text-white truncate inline-flex items-center gap-1">
+                        <span>{user.username}</span>
+                        <PremiumBadge isPremium={user.is_premium} size="xs" />
+                      </p>
                       <p className="text-xs text-gray-500 truncate">{user.full_name}</p>
                     </div>
                   </Link>

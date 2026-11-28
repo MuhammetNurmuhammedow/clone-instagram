@@ -5,6 +5,7 @@ import Image from "next/image";
 import { X, Upload, Sparkles, Film } from "lucide-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import api from "@/lib/api";
+import { useAuthStore } from "@/store/authStore";
 
 interface CreateStoryModalProps {
   onClose: () => void;
@@ -12,6 +13,10 @@ interface CreateStoryModalProps {
 
 export default function CreateStoryModal({ onClose }: CreateStoryModalProps) {
   const queryClient = useQueryClient();
+  const user = useAuthStore((s) => s.user);
+  const isPremium = !!user?.is_premium;
+  const maxMb = isPremium ? 100 : 50;
+
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [isVideo, setIsVideo] = useState(false);
@@ -21,8 +26,8 @@ export default function CreateStoryModal({ onClose }: CreateStoryModalProps) {
     const selected = e.target.files?.[0];
     if (!selected) return;
 
-    if (selected.size > 50 * 1024 * 1024) {
-      setError("Dosya boyutu 50MB'tan küçük olmalıdır.");
+    if (selected.size > maxMb * 1024 * 1024) {
+      setError(`Dosya boyutu ${maxMb}MB'tan küçük olmalıdır.`);
       return;
     }
 
@@ -78,7 +83,11 @@ export default function CreateStoryModal({ onClose }: CreateStoryModalProps) {
                 <Upload size={24} />
               </div>
               <p className="font-semibold text-sm dark:text-white mb-1">Fotoğraf veya Video Seç</p>
-              <p className="text-xs text-gray-400">24 saat sonra otomatik kaybolur</p>
+              <p className="text-xs text-gray-400">
+                {isPremium
+                  ? "48 saat boyunca aktif kalır (Premium • maks 100MB)"
+                  : "24 saat sonra otomatik kaybolur (maks 50MB)"}
+              </p>
               <input
                 type="file"
                 accept="image/*,video/*"
@@ -91,7 +100,7 @@ export default function CreateStoryModal({ onClose }: CreateStoryModalProps) {
               {isVideo ? (
                 <video src={preview} controls className="w-full h-full object-contain" autoPlay muted loop />
               ) : (
-                <Image src={preview} alt="Story preview" fill className="object-contain" />
+                <Image src={preview} alt="Story preview" fill className="object-contain" unoptimized />
               )}
               <button
                 onClick={() => {

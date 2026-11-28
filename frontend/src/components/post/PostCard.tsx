@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useCallback, useState } from "react";
+import { memo, useCallback, useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useInView } from "react-intersection-observer";
@@ -17,10 +17,12 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import api, { resolveMediaUrl } from "@/lib/api";
 import { useAuthStore } from "@/store/authStore";
 import AuthPromptModal from "@/components/ui/AuthPromptModal";
+import PremiumBadge from "@/components/ui/PremiumBadge";
+import CommentSection from "@/components/post/CommentSection";
 
 interface PostCardProps {
   post: Post;
@@ -30,12 +32,12 @@ function PostCard({ post }: PostCardProps) {
   const queryClient = useQueryClient();
   const { user: currentUser, isAuthenticated } = useAuthStore();
   const isOwner = currentUser?.id === post.user_id;
+  const canDeletePost = isOwner || !!currentUser?.is_admin;
 
   const [liked, setLiked] = useState(post.is_liked);
   const [likeCount, setLikeCount] = useState(post.like_count);
   const [saved, setSaved] = useState(!!post.is_saved);
   const [showComments, setShowComments] = useState(false);
-  const [commentText, setCommentText] = useState("");
   const [currentMediaIdx, setCurrentMediaIdx] = useState(0);
 
   // Menu & Modals
@@ -45,6 +47,14 @@ function PostCard({ post }: PostCardProps) {
   const [isDeleting, setIsDeleting] = useState(false);
   const [showAuthPrompt, setShowAuthPrompt] = useState(false);
 
+  // Sync local state when post prop updates from query refetches or detail view
+  useEffect(() => {
+    setLiked(post.is_liked);
+    setLikeCount(post.like_count);
+    setSaved(!!post.is_saved);
+    setEditCaption(post.caption || "");
+  }, [post.is_liked, post.like_count, post.is_saved, post.caption]);
+
   // Auto-play video only when in viewport
   const { ref: inViewRef, inView } = useInView({ threshold: 0.5 });
 
@@ -53,14 +63,22 @@ function PostCard({ post }: PostCardProps) {
     mutationFn: () => api.post(`/likes/${post.id}`),
     onMutate: () => {
       // Optimistic update
+      const prevLiked = liked;
+      const prevCount = likeCount;
       const newLiked = !liked;
       setLiked(newLiked);
       setLikeCount((c) => Math.max(0, c + (newLiked ? 1 : -1)));
+      return { prevLiked, prevCount };
     },
-    onError: () => {
+    onError: (_err, _vars, ctx) => {
       // Rollback
-      setLiked(post.is_liked);
-      setLikeCount(post.like_count);
+      if (ctx) {
+        setLiked(ctx.prevLiked);
+        setLikeCount(ctx.prevCount);
+      } else {
+        setLiked(post.is_liked);
+        setLikeCount(post.like_count);
+      }
     },
     onSuccess: (data) => {
       // Use server truth
@@ -74,10 +92,16 @@ function PostCard({ post }: PostCardProps) {
   const saveMutation = useMutation({
     mutationFn: () => api.post(`/posts/${post.id}/save`),
     onMutate: () => {
+      const prevSaved = saved;
       setSaved((s) => !s);
+      return { prevSaved };
     },
-    onError: () => {
-      setSaved((s) => !s);
+    onError: (_err, _vars, ctx) => {
+      if (ctx) {
+        setSaved(ctx.prevSaved);
+      } else {
+        setSaved((s) => !s);
+      }
     },
     onSuccess: (res) => {
       setSaved(res.data.is_saved);
@@ -142,36 +166,6 @@ function PostCard({ post }: PostCardProps) {
     },
   });
 
-  // ── Comments ──
-  const { data: commentsData } = useQuery<{ comments: any[] }>({
-    queryKey: ["comments", post.id],
-    queryFn: async () => {
-      const { data } = await api.get(`/comments/${post.id}?limit=10`);
-      return data;
-    },
-    enabled: showComments,
-  });
-
-  const commentMutation = useMutation({
-    mutationFn: (content: string) =>
-      api.post(`/comments/${post.id}`, { content }),
-    onSuccess: () => {
-      setCommentText("");
-      queryClient.invalidateQueries({ queryKey: ["comments", post.id] });
-      queryClient.invalidateQueries({ queryKey: ["feed"] });
-    },
-  });
-
-  const handleAddComment = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!isAuthenticated) {
-      setShowAuthPrompt(true);
-      return;
-    }
-    if (!commentText.trim()) return;
-    commentMutation.mutate(commentText.trim());
-  };
-
   const handleLike = useCallback(() => {
     if (!isAuthenticated) {
       setShowAuthPrompt(true);
@@ -226,14 +220,15 @@ function PostCard({ post }: PostCardProps) {
             )}
           </div>
           <div>
-            <p className="font-semibold text-sm dark:text-white hover:underline">
-              {post.author?.username}
+            <p className="font-semibold text-sm dark:text-white hover:underline inline-flex items-center gap-1">
+              <span>{post.author?.username}</span>
+              <PremiumBadge isPremium={post.author?.is_premium} size="xs" />
             </p>
             <p className="text-[11px] text-gray-400">{timeAgo(post.created_at)}</p>
           </div>
         </Link>
 
-        {isOwner && (
+        {canDeletePost && (
           <div className="relative">
             <button
               onClick={() => setShowMenu((prev) => !prev)}
@@ -245,15 +240,17 @@ function PostCard({ post }: PostCardProps) {
 
             {showMenu && (
               <div className="absolute right-0 top-8 z-30 w-36 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-lg py-1 divide-y divide-gray-100 dark:divide-gray-700 animate-in fade-in zoom-in-95 duration-100">
-                <button
-                  onClick={() => {
-                    setShowMenu(false);
-                    setIsEditing(true);
-                  }}
-                  className="w-full px-3 py-2 text-left text-xs font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/50 flex items-center gap-2"
-                >
-                  <Edit2 size={13} /> Düzenle
-                </button>
+                {isOwner && (
+                  <button
+                    onClick={() => {
+                      setShowMenu(false);
+                      setIsEditing(true);
+                    }}
+                    className="w-full px-3 py-2 text-left text-xs font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/50 flex items-center gap-2"
+                  >
+                    <Edit2 size={13} /> Düzenle
+                  </button>
+                )}
                 <button
                   onClick={() => {
                     setShowMenu(false);
@@ -385,9 +382,10 @@ function PostCard({ post }: PostCardProps) {
           <p className="text-sm dark:text-gray-200">
             <Link
               href={`/profile/${post.author?.username}`}
-              className="font-semibold mr-1.5 hover:underline"
+              className="font-semibold mr-1.5 hover:underline inline-flex items-center gap-1"
             >
-              {post.author?.username}
+              <span>{post.author?.username}</span>
+              <PremiumBadge isPremium={post.author?.is_premium} size="xs" />
             </Link>
             {post.caption}
           </p>
@@ -418,40 +416,13 @@ function PostCard({ post }: PostCardProps) {
 
         {/* Inline Comments */}
         {showComments && (
-          <div className="mt-3 pt-3 border-t border-gray-100 dark:border-gray-800 space-y-2">
-            {commentsData?.comments?.map((c: any) => (
-              <div key={c.id} className="text-xs flex gap-1.5">
-                <Link
-                  href={`/profile/${c.author?.username}`}
-                  className="font-semibold dark:text-white hover:underline"
-                >
-                  {c.author?.username || "kullanıcı"}:
-                </Link>
-                <span className="text-gray-700 dark:text-gray-300">{c.content}</span>
-              </div>
-            ))}
-
-            <form onSubmit={handleAddComment} className="flex gap-2 pt-1.5">
-              <input
-                type="text"
-                placeholder={isAuthenticated ? "Yorum ekle..." : "Yorum yapmak için giriş yapın..."}
-                value={commentText}
-                onChange={(e) => setCommentText(e.target.value)}
-                onFocus={() => {
-                  if (!isAuthenticated) {
-                    setShowAuthPrompt(true);
-                  }
-                }}
-                className="flex-1 text-xs px-3 py-2 bg-gray-50 dark:bg-gray-800/80 border border-gray-200 dark:border-gray-700 rounded-xl outline-none focus:ring-1 focus:ring-blue-500 dark:text-white"
-              />
-              <button
-                type="submit"
-                disabled={!commentText.trim() || commentMutation.isPending}
-                className="text-xs font-semibold px-3 py-2 bg-blue-500 hover:bg-blue-600 disabled:opacity-40 text-white rounded-xl transition"
-              >
-                Paylaş
-              </button>
-            </form>
+          <div className="mt-3 pt-3 border-t border-gray-100 dark:border-gray-800">
+            <CommentSection
+              postId={post.id}
+              postOwnerId={post.user_id}
+              compact
+              onRequireAuth={() => setShowAuthPrompt(true)}
+            />
           </div>
         )}
       </div>

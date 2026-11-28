@@ -5,6 +5,8 @@ backend/**/__pycache__/
 backend/.env
 backend/*.pyc
 backend/alembic/versions/*.pyc
+backend/.pytest_cache/
+.pytest_cache/
 
 # ── Frontend ─────────────
 frontend/node_modules/
@@ -12,6 +14,9 @@ frontend/.next/
 frontend/out/
 frontend/.env.local
 frontend/.env*.local
+frontend/tsconfig.tsbuildinfo
+.env.docker
+.env
 
 # ── Media & Temporary Data ──
 media/uploads/*

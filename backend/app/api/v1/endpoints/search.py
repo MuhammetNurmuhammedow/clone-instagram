@@ -9,7 +9,7 @@ from sqlalchemy.orm import selectinload
 
 from app.api.v1.deps import OptionalUser
 from app.db.database import get_db
-from app.models.models import User, Post, Hashtag, PostStatus, PostHashtag
+from app.models.models import User, Post, Hashtag, PostStatus, PostHashtag, Like, SavedPost
 from app.schemas.schemas import SearchResponse, UserPublic
 from app.services import redis_service as rs
 from app.api.v1.endpoints.posts import _posts_to_out_batch
@@ -31,12 +31,37 @@ async def search(
     # Check cache
     cached = await rs.get_cached_search(q, "all")
     if cached and isinstance(cached, dict):
-        # Dynamically inject current user's liked status for cached posts
-        if current_user and cached.get("posts"):
-            post_ids = [p["id"] for p in cached["posts"] if "id" in p]
-            liked_ids = await rs.are_posts_liked(current_user.id, post_ids)
-            for p in cached["posts"]:
-                p["is_liked"] = p.get("id") in liked_ids
+        # Dynamically inject current user's liked/saved status and live counts for cached posts
+        cached_posts = cached.get("posts") or []
+        if cached_posts:
+            post_ids = [p["id"] for p in cached_posts if "id" in p]
+            like_counts = await rs.get_like_counts_batch(post_ids)
+            comment_counts = await rs.get_comment_counts_batch(post_ids)
+            liked_ids: set[int] = set()
+            saved_ids: set[int] = set()
+            if current_user and post_ids:
+                liked_res = await db.execute(
+                    select(Like.post_id).where(
+                        Like.user_id == current_user.id,
+                        Like.post_id.in_(post_ids),
+                    )
+                )
+                liked_ids = set(liked_res.scalars().all())
+                saved_res = await db.execute(
+                    select(SavedPost.post_id).where(
+                        SavedPost.user_id == current_user.id,
+                        SavedPost.post_id.in_(post_ids),
+                    )
+                )
+                saved_ids = set(saved_res.scalars().all())
+            for p in cached_posts:
+                pid = p.get("id")
+                p["is_liked"] = (pid in liked_ids) if current_user else False
+                p["is_saved"] = (pid in saved_ids) if current_user else False
+                if pid in like_counts and like_counts[pid] is not None:
+                    p["like_count"] = like_counts[pid]
+                if pid in comment_counts and comment_counts[pid] is not None:
+                    p["comment_count"] = comment_counts[pid]
         return cached
 
     # 1. Search users (pg_trgm similarity + ilike fallback)
@@ -104,8 +129,8 @@ async def search(
     # Format posts using high-performance batch converter
     post_outs = await _posts_to_out_batch(posts, current_user.id if current_user else None, db)
 
-    # Prepare cached payload with neutral is_liked=False
-    cache_post_outs = [{**p, "is_liked": False} for p in post_outs]
+    # Prepare cached payload with neutral is_liked=False and is_saved=False
+    cache_post_outs = [{**p, "is_liked": False, "is_saved": False} for p in post_outs]
     cached_payload = {
         "query": q,
         "users": [UserPublic.model_validate(u).model_dump(mode="json") for u in users],

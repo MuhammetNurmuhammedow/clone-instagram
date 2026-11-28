@@ -4,11 +4,12 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient, useInfiniteQuery } from "@tanstack/react-query";
 import Image from "next/image";
 import Link from "next/link";
-import { Grid, Film, Settings, PlusSquare, Users, UserCheck, UserPlus, Bookmark, Send, Ban, Unlock, ShieldAlert, LogOut, Loader2, AlertCircle } from "lucide-react";
+import { Grid, Film, Settings, PlusSquare, Users, UserCheck, UserPlus, Bookmark, Send, Ban, Unlock, ShieldAlert, LogOut, Loader2, AlertCircle, Crown } from "lucide-react";
 import api, { resolveMediaUrl } from "@/lib/api";
 import { useAuthStore } from "@/store/authStore";
 import CreatePostModal from "@/components/post/CreatePostModal";
 import EditProfileModal from "@/components/profile/EditProfileModal";
+import PremiumBadge from "@/components/ui/PremiumBadge";
 import type { UserProfile, User } from "@/types";
 
 interface ProfilePageProps {
@@ -182,7 +183,11 @@ export default function ProfilePage({ username: initialUsername, isOwnProfile = 
       {/* Profile Header */}
       <div className="flex items-center gap-6 md:gap-12 mb-8">
         {/* Avatar */}
-        <div className="w-20 h-20 md:w-32 md:h-32 rounded-full overflow-hidden bg-gradient-to-br from-purple-500 to-pink-500 flex-shrink-0 ring-2 ring-offset-2 ring-purple-300">
+        <div
+          className={`w-20 h-20 md:w-32 md:h-32 rounded-full overflow-hidden bg-gradient-to-br from-purple-500 to-pink-500 flex-shrink-0 ring-2 ring-offset-2 ${
+            profile.is_premium ? "ring-amber-400" : "ring-purple-300"
+          }`}
+        >
           {profile.avatar_url ? (
             <Image
               src={resolveMediaUrl(profile.avatar_url) || ""}
@@ -201,7 +206,10 @@ export default function ProfilePage({ username: initialUsername, isOwnProfile = 
         {/* Info */}
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-3 mb-4 flex-wrap">
-            <h1 className="text-xl font-bold dark:text-white truncate">{profile.username}</h1>
+            <h1 className="text-xl font-bold dark:text-white truncate inline-flex items-center gap-2">
+              <span>{profile.username}</span>
+              <PremiumBadge isPremium={profile.is_premium} size="md" showLabel />
+            </h1>
             {isOwn ? (
               <div className="flex items-center gap-2 flex-wrap">
                 <button
@@ -218,6 +226,17 @@ export default function ProfilePage({ username: initialUsername, isOwnProfile = 
                   <PlusSquare size={14} />
                   <span>Yeni Paylaşım</span>
                 </button>
+                <Link
+                  href="/premium"
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 shadow-sm ${
+                    profile.is_premium
+                      ? "bg-gradient-to-r from-amber-500 to-orange-500 text-white hover:opacity-90"
+                      : "border border-amber-300 dark:border-amber-700 text-amber-600 dark:text-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/30"
+                  }`}
+                >
+                  <Crown size={14} />
+                  <span>{profile.is_premium ? "Premium Aktif" : "Premium'a Geç"}</span>
+                </Link>
                 <button
                   onClick={handleLogout}
                   className="px-3.5 py-1.5 border border-red-200 dark:border-red-900/60 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-lg text-xs font-semibold transition flex items-center gap-1.5"
@@ -500,7 +519,10 @@ export default function ProfilePage({ username: initialUsername, isOwnProfile = 
                         )}
                       </div>
                       <div className="min-w-0">
-                        <p className="font-semibold text-sm dark:text-white truncate hover:underline">{u.username}</p>
+                        <p className="font-semibold text-sm dark:text-white truncate hover:underline inline-flex items-center gap-1">
+                          <span>{u.username}</span>
+                          <PremiumBadge isPremium={u.is_premium} size="xs" />
+                        </p>
                         {u.full_name && <p className="text-xs text-gray-500 truncate">{u.full_name}</p>}
                       </div>
                     </Link>

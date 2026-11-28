@@ -15,10 +15,10 @@ from sqlalchemy.orm import selectinload
 
 import aiofiles
 
-from app.api.v1.deps import CurrentUser, OptionalUser
+from app.api.v1.deps import CurrentUser, OptionalUser, is_user_premium
 from app.core.config import settings
 from app.db.database import get_db
-from app.models.models import Post, PostMedia, PostStatus, PostType, User, Hashtag, PostHashtag, Follow, SavedPost
+from app.models.models import Post, PostMedia, PostStatus, PostType, User, Hashtag, PostHashtag, Follow, SavedPost, Like
 from app.schemas.schemas import CreatePostRequest, UpdatePostRequest, FeedResponse, PostOut, SaveResponse
 from app.services import redis_service as rs
 from app.worker.tasks import enqueue_process_media
@@ -33,7 +33,8 @@ def _media_url(path: Optional[str]) -> Optional[str]:
         return None
     if path.startswith("http://") or path.startswith("https://"):
         return path
-    clean = path.lstrip("/")
+    # Normalise Windows separators that may exist in older DB rows
+    clean = path.replace("\\", "/").lstrip("/")
     if clean.startswith("media/"):
         clean = clean[len("media/"):].lstrip("/")
     return f"{settings.MEDIA_URL}/{clean}"
@@ -54,9 +55,17 @@ async def _posts_to_out_batch(
     like_counts = await rs.get_like_counts_batch(post_ids)
     comment_counts = await rs.get_comment_counts_batch(post_ids)
 
-    # Batch likes check
+    # Batch likes check (PostgreSQL is the source of truth; survives Redis flushes)
     liked_ids: set[int] = set()
-    if current_user_id:
+    if current_user_id and db:
+        liked_res = await db.execute(
+            select(Like.post_id).where(
+                Like.user_id == current_user_id,
+                Like.post_id.in_(post_ids),
+            )
+        )
+        liked_ids = set(liked_res.scalars().all())
+    elif current_user_id:
         liked_ids = await rs.are_posts_liked(current_user_id, post_ids)
 
     # Batch saved posts check
@@ -109,6 +118,8 @@ async def _posts_to_out_batch(
                 "avatar_url": _media_url(author.avatar_url),
                 "bio": author.bio,
                 "is_private": author.is_private,
+                "is_premium": is_user_premium(author),
+                "is_admin": author.is_admin,
                 "created_at": author.created_at.isoformat(),
             }
 
@@ -151,7 +162,8 @@ async def _extract_hashtags(caption: Optional[str]) -> list[str]:
     if not caption:
         return []
     import re
-    return list(set(re.findall(r"#([a-zA-Z0-9_]+)", caption)))
+    # Hashtags are stored lower-case so #Foo and #foo map to the same tag
+    return list({t.lower() for t in re.findall(r"#(\w+)", caption) if len(t) <= 100})
 
 
 @router.post("/", status_code=status.HTTP_201_CREATED)
@@ -199,7 +211,7 @@ async def create_post(
     post_media = PostMedia(
         post_id=post.id,
         file_hash=file_hash,
-        original_path=str(upload_path.relative_to(MEDIA_ROOT)),
+        original_path=upload_path.relative_to(MEDIA_ROOT).as_posix(),
         mime_type=mime,
         size_bytes=len(content),
     )
@@ -419,7 +431,7 @@ async def delete_post(
     post = result.scalar_one_or_none()
     if not post:
         raise HTTPException(status_code=404, detail="Post not found")
-    if post.user_id != current_user.id:
+    if post.user_id != current_user.id and not current_user.is_admin:
         raise HTTPException(status_code=403, detail="Not your post")
 
     # Clean up disk files
@@ -458,7 +470,7 @@ async def delete_post(
 
     await db.delete(post)
     await db.commit()
-    await rs.invalidate_post_cache(post_id)
+    await rs.purge_post_keys(post_id)
     await rs.invalidate_profile_cache(current_user.id)
 
 
@@ -472,7 +484,10 @@ async def get_post(
     cached = await rs.get_cached_post(post_id)
     if cached:
         if current_user:
-            cached["is_liked"] = await rs.is_post_liked(current_user.id, post_id)
+            liked_res = await db.execute(
+                select(Like.id).where(Like.user_id == current_user.id, Like.post_id == post_id)
+            )
+            cached["is_liked"] = liked_res.scalar_one_or_none() is not None
             saved_res = await db.execute(
                 select(SavedPost.id).where(SavedPost.user_id == current_user.id, SavedPost.post_id == post_id)
             )

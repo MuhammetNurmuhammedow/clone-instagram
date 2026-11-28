@@ -17,7 +17,7 @@ from sqlalchemy.orm import selectinload
 from PIL import Image, ImageOps
 import aiofiles
 
-from app.api.v1.deps import CurrentUser, OptionalUser
+from app.api.v1.deps import CurrentUser, OptionalUser, is_user_premium
 from app.core.config import settings
 from app.db.database import get_db
 from app.models.models import Story, User, Follow
@@ -31,7 +31,7 @@ MEDIA_ROOT = Path(settings.MEDIA_ROOT)
 def _media_url(path: str) -> str:
     if path.startswith("http://") or path.startswith("https://"):
         return path
-    return f"{settings.MEDIA_URL}/{path.lstrip('/')}"
+    return f"{settings.MEDIA_URL}/{path.replace(chr(92), '/').lstrip('/')}"
 
 
 @router.post("", response_model=StoryOut, status_code=status.HTTP_201_CREATED)
@@ -41,8 +41,11 @@ async def create_story(
     db: AsyncSession = Depends(get_db),
 ):
     content = await file.read()
-    if len(content) > 50 * 1024 * 1024:
-        raise HTTPException(status_code=413, detail="Story media too large (max 50MB)")
+    is_prem = is_user_premium(current_user)
+    max_story_bytes = 100 * 1024 * 1024 if is_prem else 50 * 1024 * 1024
+    if len(content) > max_story_bytes:
+        limit_mb = 100 if is_prem else 50
+        raise HTTPException(status_code=413, detail=f"Story media too large (max {limit_mb}MB)")
 
     file_hash = hashlib.sha256(content).hexdigest()[:16]
     stories_dir = MEDIA_ROOT / "stories"
@@ -103,7 +106,7 @@ async def create_story(
             raise HTTPException(status_code=400, detail="Invalid image file")
 
     now = datetime.now(timezone.utc)
-    expires_at = now + timedelta(hours=24)
+    expires_at = now + timedelta(hours=48 if is_prem else 24)
 
     story = Story(
         user_id=current_user.id,
@@ -220,7 +223,7 @@ async def delete_story(
     story = result.scalar_one_or_none()
     if not story:
         raise HTTPException(status_code=404, detail="Story not found")
-    if story.user_id != current_user.id:
+    if story.user_id != current_user.id and not current_user.is_admin:
         raise HTTPException(status_code=403, detail="Not your story")
 
     try:

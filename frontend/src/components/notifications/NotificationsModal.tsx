@@ -3,8 +3,8 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import Image from "next/image";
 import Link from "next/link";
-import { Heart, MessageCircle, UserPlus, CheckCheck, X } from "lucide-react";
-import api from "@/lib/api";
+import { Heart, MessageCircle, UserPlus, CheckCheck, X, Send, Crown } from "lucide-react";
+import api, { resolveMediaUrl } from "@/lib/api";
 import type { Notification, NotificationsResponse } from "@/types";
 
 interface NotificationsModalProps {
@@ -43,10 +43,21 @@ export default function NotificationsModal({ onClose }: NotificationsModalProps)
     switch (type) {
       case "like":
         return <Heart size={14} className="text-red-500 fill-red-500" />;
+      case "comment_like":
+        return <Heart size={14} className="text-pink-500 fill-pink-500" />;
       case "comment":
+      case "comment_reply":
         return <MessageCircle size={14} className="text-blue-500 fill-blue-500" />;
       case "follow":
         return <UserPlus size={14} className="text-purple-500" />;
+      case "message":
+        return <Send size={14} className="text-green-500" />;
+      case "premium_request":
+        return <Crown size={14} className="text-amber-500" />;
+      case "premium_approved":
+        return <Crown size={14} className="text-amber-500 fill-amber-400" />;
+      case "premium_rejected":
+        return <Crown size={14} className="text-red-500" />;
       default:
         return null;
     }
@@ -58,8 +69,22 @@ export default function NotificationsModal({ onClose }: NotificationsModalProps)
         return "gönderini beğendi.";
       case "comment":
         return `yorum yaptı: "${notif.comment_text || ""}"`;
+      case "comment_reply":
+        return `yorumuna yanıt verdi: "${notif.comment_text || ""}"`;
+      case "comment_like":
+        return `yorumunu beğendi: "${notif.comment_text || ""}"`;
       case "follow":
         return "seni takip etmeye başladı.";
+      case "message":
+        return notif.comment_text
+          ? `mesaj gönderdi: "${notif.comment_text}"`
+          : "sana bir mesaj gönderdi.";
+      case "premium_request":
+        return `Premium üyelik talebi gönderdi (${notif.comment_text || ""}).`;
+      case "premium_approved":
+        return `Premium üyelik talebini onayladı (${notif.comment_text || ""}).`;
+      case "premium_rejected":
+        return `Premium talebini reddetti: "${notif.comment_text || ""}"`;
       default:
         return "etkileşimde bulundu.";
     }
@@ -124,7 +149,16 @@ export default function NotificationsModal({ onClose }: NotificationsModalProps)
             </div>
           ) : (
             notifications.map((n) => {
-              const targetHref = n.post_id ? `/p/${n.post_id}` : `/profile/${n.sender.username}`;
+              const targetHref =
+                n.type === "premium_request"
+                  ? "/admin"
+                  : n.type === "premium_approved" || n.type === "premium_rejected"
+                  ? "/premium"
+                  : n.type === "message"
+                  ? `/direct?userId=${n.sender.id}`
+                  : n.post_id
+                  ? `/p/${n.post_id}`
+                  : `/profile/${n.sender.username}`;
               return (
                 <Link
                   key={n.id}
@@ -138,7 +172,7 @@ export default function NotificationsModal({ onClose }: NotificationsModalProps)
                     <div className="w-10 h-10 rounded-full overflow-hidden bg-gradient-to-br from-purple-500 to-pink-500">
                       {n.sender.avatar_url ? (
                         <Image
-                          src={n.sender.avatar_url}
+                          src={resolveMediaUrl(n.sender.avatar_url)}
                           alt={n.sender.username}
                           width={40}
                           height={40}

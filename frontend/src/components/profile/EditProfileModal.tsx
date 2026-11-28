@@ -19,7 +19,9 @@ export default function EditProfileModal({ profile, onClose }: EditProfileModalP
   const [fullName, setFullName] = useState(profile.full_name || "");
   const [bio, setBio] = useState(profile.bio || "");
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
-  const [avatarPreview, setAvatarPreview] = useState<string | null>(profile.avatar_url || null);
+  const [avatarPreview, setAvatarPreview] = useState<string | null>(
+    resolveMediaUrl(profile.avatar_url) || null
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -90,6 +92,7 @@ export default function EditProfileModal({ profile, onClose }: EditProfileModalP
                   alt={profile.username}
                   fill
                   className="object-cover"
+                  unoptimized={avatarPreview.startsWith("blob:")}
                 />
               ) : (
                 <div className="w-full h-full flex items-center justify-center text-white text-3xl font-bold">

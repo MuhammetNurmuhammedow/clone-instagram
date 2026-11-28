@@ -5,7 +5,8 @@ Route order matters: static routes (/suggestions, /search, /me/...) MUST come be
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, and_
+from sqlalchemy import select, func, and_, or_
+from sqlalchemy.exc import IntegrityError
 
 from app.api.v1.deps import CurrentUser
 from app.db.database import get_db
@@ -257,6 +258,9 @@ async def toggle_follow(
     current_user: CurrentUser,
     db: AsyncSession = Depends(get_db),
 ):
+    from app.api.v1.endpoints.users import get_follow_counts_db, sync_follow_counts
+    from app.models.models import PostStatus, Block
+
     if target_user_id == current_user.id:
         raise HTTPException(status_code=400, detail="Kendinizi takip edemezsiniz")
 
@@ -280,32 +284,42 @@ async def toggle_follow(
         await db.delete(follow)
         await db.commit()
 
-        # Clean up target's posts from follower's feed
+        # Clean up target's posts from follower's feed (single Redis call)
         target_posts = await db.execute(
             select(Post.id).where(Post.user_id == target_user_id)
         )
         t_pids = [row[0] for row in target_posts.all()]
-        for pid in t_pids:
-            await rs.remove_from_feeds([current_user.id], pid)
-
-        await rs.incr_follower_count(target_user_id, -1)
-        await rs.incr_following_count(current_user.id, -1)
-        counts = await rs.get_follow_counts(target_user_id)
-        await rs.invalidate_profile_cache(target_user_id)
-        await rs.invalidate_profile_cache(current_user.id)
-        return FollowResponse(is_following=False, follower_count=counts["follower_count"])
+        try:
+            await rs.remove_posts_from_feed(current_user.id, t_pids)
+        except Exception:
+            pass
+        is_following = False
     else:
+        # Blocked in either direction → following is not allowed
+        block_res = await db.execute(
+            select(Block.id).where(
+                or_(
+                    and_(Block.blocker_id == current_user.id, Block.blocked_id == target_user_id),
+                    and_(Block.blocker_id == target_user_id, Block.blocked_id == current_user.id),
+                )
+            ).limit(1)
+        )
+        if block_res.scalar_one_or_none() is not None:
+            raise HTTPException(status_code=403, detail="Bu kullanıcıyı takip edemezsiniz")
+
         # Follow
-        new_follow = Follow(follower_id=current_user.id, following_id=target_user_id)
-        db.add(new_follow)
-
-        from app.services.notification_service import create_notification
-        await create_notification(db, recipient_id=target_user_id, sender_id=current_user.id, type="follow")
-
-        await db.commit()
+        db.add(Follow(follower_id=current_user.id, following_id=target_user_id))
+        try:
+            await db.flush()
+        except IntegrityError:
+            # Concurrent double-click: the follow already exists
+            await db.rollback()
+        else:
+            from app.services.notification_service import create_notification
+            await create_notification(db, recipient_id=target_user_id, sender_id=current_user.id, type="follow")
+            await db.commit()
 
         # Fan-out: add target's recent ready posts to follower's feed
-        from app.models.models import PostStatus
         recent = await db.execute(
             select(Post.id, Post.created_at)
             .where(Post.user_id == target_user_id, Post.status == PostStatus.ready)
@@ -314,13 +328,16 @@ async def toggle_follow(
         )
         for post_id, created_at in recent.all():
             await rs.add_post_to_own_feed(current_user.id, post_id, created_at.timestamp())
+        is_following = True
 
-        await rs.incr_follower_count(target_user_id)
-        await rs.incr_following_count(current_user.id)
-        counts = await rs.get_follow_counts(target_user_id)
-        await rs.invalidate_profile_cache(target_user_id)
-        await rs.invalidate_profile_cache(current_user.id)
-        return FollowResponse(is_following=True, follower_count=counts["follower_count"])
+    # Counts always come from PostgreSQL → Redis counters can never drift
+    target_counts = await get_follow_counts_db(target_user_id, db)
+    me_counts = await get_follow_counts_db(current_user.id, db)
+    await sync_follow_counts(target_user_id, *target_counts)
+    await sync_follow_counts(current_user.id, *me_counts)
+    await rs.invalidate_profile_cache(target_user_id)
+    await rs.invalidate_profile_cache(current_user.id)
+    return FollowResponse(is_following=is_following, follower_count=target_counts[0])
 
 
 @router.get("/{user_id}/friends", response_model=FollowListResponse)

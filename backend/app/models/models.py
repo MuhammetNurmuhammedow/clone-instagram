@@ -7,7 +7,7 @@ from typing import Optional
 
 from sqlalchemy import (
     BigInteger, Boolean, DateTime, Enum, ForeignKey,
-    Index, Integer, String, Text, UniqueConstraint,
+    Index, Integer, Numeric, String, Text, UniqueConstraint,
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -52,6 +52,10 @@ class User(Base):
     hashed_password: Mapped[str] = mapped_column(String(255), nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     is_private: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_admin: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_premium: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    premium_since: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    premium_expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
 
@@ -207,14 +211,40 @@ class Comment(Base):
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     post_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("posts.id", ondelete="CASCADE"), nullable=False)
+    parent_id: Mapped[Optional[int]] = mapped_column(BigInteger, ForeignKey("comments.id", ondelete="CASCADE"), nullable=True)
     content: Mapped[str] = mapped_column(Text, nullable=False)
+    like_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
     post: Mapped["Post"] = relationship("Post", back_populates="comments", lazy="noload")
+    parent: Mapped[Optional["Comment"]] = relationship(
+        "Comment", remote_side="Comment.id", foreign_keys="Comment.parent_id", lazy="noload"
+    )
+    likes: Mapped[list["CommentLike"]] = relationship(
+        "CommentLike", back_populates="comment", lazy="noload", cascade="all, delete-orphan"
+    )
 
     __table_args__ = (
         Index("ix_comments_post_id_created_at", "post_id", "created_at"),
         Index("ix_comments_user_id", "user_id"),
+        Index("ix_comments_parent_id", "parent_id"),
+    )
+
+
+class CommentLike(Base):
+    __tablename__ = "comment_likes"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    comment_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("comments.id", ondelete="CASCADE"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    comment: Mapped["Comment"] = relationship("Comment", back_populates="likes", lazy="noload")
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "comment_id", name="uq_comment_likes"),
+        Index("ix_comment_likes_comment_id", "comment_id"),
+        Index("ix_comment_likes_user_id", "user_id"),
     )
 
 
@@ -346,6 +376,30 @@ class Message(Base):
         Index("ix_messages_conversation_id_created_at", "conversation_id", "created_at"),
         Index("ix_messages_recipient_id_is_read", "recipient_id", "is_read"),
         Index("ix_messages_sender_id", "sender_id"),
+    )
+
+
+class PremiumRequest(Base):
+    __tablename__ = "premium_requests"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    plan: Mapped[str] = mapped_column(String(20), nullable=False)  # "monthly" or "yearly"
+    price_usd: Mapped[float] = mapped_column(Numeric(10, 2), nullable=False)
+    payment_method: Mapped[str] = mapped_column(String(50), nullable=False, default="card")
+    note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")  # pending | approved | rejected | canceled
+    admin_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    reviewed_by_id: Mapped[Optional[int]] = mapped_column(BigInteger, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    reviewed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    user: Mapped["User"] = relationship("User", foreign_keys=[user_id], lazy="noload")
+    reviewer: Mapped[Optional["User"]] = relationship("User", foreign_keys=[reviewed_by_id], lazy="noload")
+
+    __table_args__ = (
+        Index("ix_premium_requests_user_id_status", "user_id", "status"),
+        Index("ix_premium_requests_status_created_at", "status", "created_at"),
     )
 
 

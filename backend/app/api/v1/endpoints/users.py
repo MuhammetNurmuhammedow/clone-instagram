@@ -13,7 +13,7 @@ import hashlib
 from pathlib import Path
 import aiofiles
 
-from app.api.v1.deps import CurrentUser, OptionalUser
+from app.api.v1.deps import CurrentUser, OptionalUser, is_user_premium
 from app.core.config import settings
 from app.db.database import get_db
 from app.models.models import User, Post, Follow, PostStatus, Block
@@ -65,10 +65,14 @@ async def upload_avatar(
     avatars_dir = MEDIA_ROOT / "photos" / "avatars"
     avatars_dir.mkdir(parents=True, exist_ok=True)
 
-    from PIL import Image
+    from PIL import Image, ImageOps, UnidentifiedImageError
     import io
 
-    img = Image.open(io.BytesIO(content)).convert("RGB")
+    try:
+        img = Image.open(io.BytesIO(content))
+        img = ImageOps.exif_transpose(img).convert("RGB")
+    except (UnidentifiedImageError, OSError, ValueError):
+        raise HTTPException(status_code=400, detail="Geçersiz resim dosyası")
     img.thumbnail((400, 400))
 
     out_path = avatars_dir / f"{file_hash}.webp"
@@ -77,7 +81,7 @@ async def upload_avatar(
         img.save(buf, format="WEBP", quality=85)
         await f.write(buf.getvalue())
 
-    rel_path = str(out_path.relative_to(MEDIA_ROOT))
+    rel_path = out_path.relative_to(MEDIA_ROOT).as_posix()
     current_user.avatar_url = rel_path
     await db.commit()
     await rs.invalidate_profile_cache(current_user.id)
@@ -96,12 +100,17 @@ async def get_user_posts(
     cursor_id: Optional[int] = None,
     limit: int = 12,
 ):
-    limit = min(limit, 30)
-    is_owner = (current_user and current_user.id == user_id)
+    limit = max(1, min(limit, 30))
+    is_owner = bool(current_user and current_user.id == user_id)
     if is_owner:
         allowed_statuses = [PostStatus.ready, PostStatus.processing, PostStatus.failed]
     else:
         allowed_statuses = [PostStatus.ready]
+
+    # Blocked in either direction → posts are hidden
+    if current_user and not is_owner:
+        if await _is_blocked(current_user.id, user_id, db) or await _is_blocked(user_id, current_user.id, db):
+            return {"posts": [], "next_cursor": None, "has_more": False}
 
     query = (
         select(Post)
@@ -127,7 +136,7 @@ async def get_user_posts(
             m = p.media[0]
             thumb_path = m.thumbnail_path or m.small_path or m.medium_path
             if thumb_path:
-                thumb = f"{settings.MEDIA_URL}/{thumb_path}"
+                thumb = f"{settings.MEDIA_URL}/{thumb_path.replace(chr(92), '/').lstrip('/')}"
         formatted_posts.append({
             "id": p.id,
             "created_at": p.created_at.isoformat(),
@@ -184,6 +193,19 @@ async def block_user(
             )
         )
         await db.commit()
+
+        # Keep counters and feeds consistent after removing follow links
+        for uid in (current_user.id, target_user_id):
+            counts = await get_follow_counts_db(uid, db)
+            await sync_follow_counts(uid, *counts)
+        try:
+            mine = await db.execute(select(Post.id).where(Post.user_id == current_user.id))
+            theirs = await db.execute(select(Post.id).where(Post.user_id == target_user_id))
+            await rs.remove_posts_from_feed(target_user_id, [r[0] for r in mine.all()])
+            await rs.remove_posts_from_feed(current_user.id, [r[0] for r in theirs.all()])
+        except Exception:
+            pass
+
         await rs.invalidate_profile_cache(current_user.id)
         await rs.invalidate_profile_cache(target_user_id)
 
@@ -230,6 +252,15 @@ async def get_profile(
     # Try cache
     cached = await rs.get_cached_profile(user.id)
     if cached:
+        active_premium = is_user_premium(user)
+        cached["is_premium"] = active_premium
+        cached["premium_expires_at"] = (
+            user.premium_expires_at.isoformat()
+            if (active_premium and user.premium_expires_at)
+            else None
+        )
+        if not active_premium:
+            cached["premium_since"] = None
         if current_user:
             cached["is_following"] = await _is_following(current_user.id, user.id, db)
             cached["is_followed_by"] = await _is_following(user.id, current_user.id, db)
@@ -270,29 +301,8 @@ async def _is_blocked(blocker_id: int, blocked_id: int, db: AsyncSession) -> boo
 
 
 async def _build_profile(user: User, viewer_id: Optional[int], db: AsyncSession) -> UserProfile:
-    # Get counts from Redis; if zero fall back to DB (handles cold start / existing data)
-    redis_counts = await rs.get_follow_counts(user.id)
-    follower_count = redis_counts["follower_count"]
-    following_count = redis_counts["following_count"]
-
-    # DB fallback when Redis has no data yet
-    if follower_count == 0:
-        fc_res = await db.execute(
-            select(func.count(Follow.id)).where(Follow.following_id == user.id)
-        )
-        db_fc = fc_res.scalar_one() or 0
-        if db_fc > 0:
-            follower_count = db_fc
-            await rs.set_follower_count(user.id, db_fc)
-
-    if following_count == 0:
-        fg_res = await db.execute(
-            select(func.count(Follow.id)).where(Follow.follower_id == user.id)
-        )
-        db_fg = fg_res.scalar_one() or 0
-        if db_fg > 0:
-            following_count = db_fg
-            await rs.set_following_count(user.id, db_fg)
+    # Counts always come from PostgreSQL (indexed COUNTs) so they can never drift
+    follower_count, following_count = await get_follow_counts_db(user.id, db)
 
     post_count_result = await db.execute(
         select(func.count(Post.id)).where(Post.user_id == user.id, Post.status == PostStatus.ready)
@@ -314,8 +324,12 @@ async def _build_profile(user: User, viewer_id: Optional[int], db: AsyncSession)
         username=user.username,
         full_name=user.full_name,
         bio=user.bio,
-        avatar_url=f"{settings.MEDIA_URL}/{user.avatar_url}" if user.avatar_url else None,
+        avatar_url=user.avatar_url,  # formatted to an absolute URL by the schema validator
         is_private=user.is_private,
+        is_premium=is_user_premium(user),
+        is_admin=user.is_admin,
+        premium_since=user.premium_since,
+        premium_expires_at=user.premium_expires_at,
         created_at=user.created_at,
         follower_count=follower_count,
         following_count=following_count,
@@ -326,3 +340,19 @@ async def _build_profile(user: User, viewer_id: Optional[int], db: AsyncSession)
         is_blocked_by_me=is_blocked_by_me,
         is_blocked_by_other=is_blocked_by_other,
     )
+
+
+async def get_follow_counts_db(user_id: int, db: AsyncSession) -> tuple[int, int]:
+    """Return (follower_count, following_count) straight from PostgreSQL."""
+    fc_res = await db.execute(select(func.count(Follow.id)).where(Follow.following_id == user_id))
+    fg_res = await db.execute(select(func.count(Follow.id)).where(Follow.follower_id == user_id))
+    return (fc_res.scalar_one() or 0, fg_res.scalar_one() or 0)
+
+
+async def sync_follow_counts(user_id: int, follower_count: int, following_count: int) -> None:
+    """Mirror DB follow counts into Redis (best effort)."""
+    try:
+        await rs.set_follower_count(user_id, follower_count)
+        await rs.set_following_count(user_id, following_count)
+    except Exception:
+        pass

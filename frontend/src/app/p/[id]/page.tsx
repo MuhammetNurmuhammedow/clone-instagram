@@ -9,7 +9,6 @@ import VideoPlayer from "@/components/video/VideoPlayer";
 import {
   Heart,
   MessageCircle,
-  Send,
   ArrowLeft,
   MoreHorizontal,
   Edit2,
@@ -21,7 +20,9 @@ import {
 import api, { resolveMediaUrl } from "@/lib/api";
 import { useAuthStore } from "@/store/authStore";
 import AuthPromptModal from "@/components/ui/AuthPromptModal";
-import type { Post, Comment } from "@/types";
+import PremiumBadge from "@/components/ui/PremiumBadge";
+import CommentSection from "@/components/post/CommentSection";
+import type { Post } from "@/types";
 
 interface PostDetailPageProps {
   params: Promise<{ id: string }>;
@@ -34,7 +35,6 @@ export default function PostDetailPage({ params }: PostDetailPageProps) {
   const queryClient = useQueryClient();
   const { user: currentUser, isAuthenticated } = useAuthStore();
 
-  const [commentText, setCommentText] = useState("");
   const [showAuthPrompt, setShowAuthPrompt] = useState(false);
 
   // Menu, Edit & Delete state
@@ -64,16 +64,6 @@ export default function PostDetailPage({ params }: PostDetailPageProps) {
     }
   }, [post?.caption]);
 
-  // Comments query
-  const { data: commentsData } = useQuery<{ comments: Comment[] }>({
-    queryKey: ["comments", postId],
-    queryFn: async () => {
-      const { data } = await api.get(`/comments/${postId}?limit=50`);
-      return data;
-    },
-    enabled: !!postId,
-  });
-
   // Like mutation
   const likeMutation = useMutation({
     mutationFn: () => api.post(`/likes/${postId}`),
@@ -86,18 +76,6 @@ export default function PostDetailPage({ params }: PostDetailPageProps) {
           like_count: res.data.like_count,
         };
       });
-      queryClient.invalidateQueries({ queryKey: ["feed"] });
-    },
-  });
-
-  // Add comment mutation
-  const commentMutation = useMutation({
-    mutationFn: (content: string) =>
-      api.post(`/comments/${postId}`, { content }),
-    onSuccess: () => {
-      setCommentText("");
-      queryClient.invalidateQueries({ queryKey: ["comments", postId] });
-      queryClient.invalidateQueries({ queryKey: ["post", postId] });
       queryClient.invalidateQueries({ queryKey: ["feed"] });
     },
   });
@@ -137,16 +115,6 @@ export default function PostDetailPage({ params }: PostDetailPageProps) {
     },
   });
 
-  const handleAddComment = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!isAuthenticated) {
-      setShowAuthPrompt(true);
-      return;
-    }
-    if (!commentText.trim()) return;
-    commentMutation.mutate(commentText.trim());
-  };
-
   if (isLoading) {
     return (
       <div className="max-w-4xl mx-auto px-4 py-8 animate-pulse">
@@ -167,11 +135,11 @@ export default function PostDetailPage({ params }: PostDetailPageProps) {
   }
 
   const isOwner = currentUser?.id === post.user_id;
+  const canDelete = isOwner || !!currentUser?.is_admin;
   const mediaItem = post.media?.[0];
   const hasVideo = post.post_type === "video" && post.video_variants?.length > 0;
   const isVideoProcessing = post.post_type === "video" && post.status === "processing";
   const isVideoFailed = post.post_type === "video" && post.status === "failed";
-  const comments = commentsData?.comments ?? [];
 
   return (
     <div className="max-w-5xl mx-auto px-4 py-6">
@@ -183,7 +151,7 @@ export default function PostDetailPage({ params }: PostDetailPageProps) {
           <ArrowLeft size={16} /> Geri
         </button>
 
-        {isOwner && (
+        {canDelete && (
           <div className="flex items-center gap-2">
             <button
               onClick={() => {
@@ -204,7 +172,7 @@ export default function PostDetailPage({ params }: PostDetailPageProps) {
           {hasVideo ? (
             <VideoPlayer
               variants={post.video_variants}
-              thumbnail={mediaItem?.thumbnail_path}
+              thumbnail={resolveMediaUrl(mediaItem?.thumbnail_path)}
               autoPlay={true}
               muted={false}
             />
@@ -295,9 +263,10 @@ export default function PostDetailPage({ params }: PostDetailPageProps) {
               <div className="min-w-0">
                 <Link
                   href={`/profile/${post.author?.username}`}
-                  className="font-semibold text-sm dark:text-white hover:underline truncate block"
+                  className="font-semibold text-sm dark:text-white hover:underline inline-flex items-center gap-1.5 truncate"
                 >
-                  {post.author?.username}
+                  <span>{post.author?.username}</span>
+                  <PremiumBadge isPremium={post.author?.is_premium} size="xs" />
                 </Link>
                 <p className="text-xs text-gray-400">
                   {new Date(post.created_at).toLocaleDateString()}
@@ -305,7 +274,7 @@ export default function PostDetailPage({ params }: PostDetailPageProps) {
               </div>
             </div>
 
-            {isOwner && (
+            {canDelete && (
               <div className="relative">
                 <button
                   onClick={() => setShowMenu((prev) => !prev)}
@@ -317,15 +286,17 @@ export default function PostDetailPage({ params }: PostDetailPageProps) {
 
                 {showMenu && (
                   <div className="absolute right-0 top-8 z-30 w-36 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-lg py-1 divide-y divide-gray-100 dark:divide-gray-700 animate-in fade-in zoom-in-95 duration-100">
-                    <button
-                      onClick={() => {
-                        setShowMenu(false);
-                        setIsEditing(true);
-                      }}
-                      className="w-full px-3 py-2 text-left text-xs font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/50 flex items-center gap-2"
-                    >
-                      <Edit2 size={13} /> Düzenle
-                    </button>
+                    {isOwner && (
+                      <button
+                        onClick={() => {
+                          setShowMenu(false);
+                          setIsEditing(true);
+                        }}
+                        className="w-full px-3 py-2 text-left text-xs font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700/50 flex items-center gap-2"
+                      >
+                        <Edit2 size={13} /> Düzenle
+                      </button>
+                    )}
                     <button
                       onClick={() => {
                         setShowMenu(false);
@@ -343,26 +314,22 @@ export default function PostDetailPage({ params }: PostDetailPageProps) {
           </div>
 
           {/* Comments and Caption Scroll Area */}
-          <div className="flex-1 p-4 overflow-y-auto max-h-[400px] space-y-4">
+          <div className="flex-1 p-4 overflow-y-auto max-h-[460px] space-y-4">
             {post.caption && (
-              <div className="text-sm">
-                <span className="font-semibold mr-1 dark:text-white">
-                  {post.author?.username}
+              <div className="text-sm pb-3 border-b border-gray-100 dark:border-gray-800">
+                <span className="font-semibold mr-1.5 dark:text-white inline-flex items-center gap-1">
+                  <span>{post.author?.username}</span>
+                  <PremiumBadge isPremium={post.author?.is_premium} size="xs" />
                 </span>
                 <span className="text-gray-800 dark:text-gray-200">{post.caption}</span>
               </div>
             )}
 
-            {comments.map((comment) => (
-              <div key={comment.id} className="text-sm flex gap-2">
-                <span className="font-semibold dark:text-white">
-                  {comment.author?.username || "kullanıcı"}:
-                </span>
-                <span className="text-gray-700 dark:text-gray-300">
-                  {comment.content}
-                </span>
-              </div>
-            ))}
+            <CommentSection
+              postId={postId}
+              postOwnerId={post.user_id}
+              onRequireAuth={() => setShowAuthPrompt(true)}
+            />
           </div>
 
           {/* Action Bar */}
@@ -385,32 +352,9 @@ export default function PostDetailPage({ params }: PostDetailPageProps) {
               <MessageCircle size={24} className="text-gray-700 dark:text-gray-300" />
             </div>
 
-            <p className="font-semibold text-sm dark:text-white mb-2">
+            <p className="font-semibold text-sm dark:text-white">
               {post.like_count.toLocaleString()} beğeni
             </p>
-
-            {/* Comment Input */}
-            <form onSubmit={handleAddComment} className="flex items-center gap-2 mt-2">
-              <input
-                type="text"
-                placeholder={isAuthenticated ? "Yorum ekle..." : "Yorum yapmak için giriş yapın..."}
-                value={commentText}
-                onChange={(e) => setCommentText(e.target.value)}
-                onFocus={() => {
-                  if (!isAuthenticated) {
-                    setShowAuthPrompt(true);
-                  }
-                }}
-                className="flex-1 px-3 py-2 bg-gray-50 dark:bg-gray-800 rounded-xl text-sm outline-none focus:ring-1 focus:ring-blue-500 dark:text-white"
-              />
-              <button
-                type="submit"
-                disabled={!commentText.trim() || commentMutation.isPending}
-                className="p-2 text-blue-500 hover:text-blue-600 disabled:opacity-40"
-              >
-                <Send size={18} />
-              </button>
-            </form>
           </div>
         </div>
       </div>

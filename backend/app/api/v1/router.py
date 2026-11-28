@@ -2,7 +2,20 @@
 API v1 Router
 """
 from fastapi import APIRouter
-from app.api.v1.endpoints import auth, posts, likes, comments, follows, users, search, notifications, stories, messages
+from app.api.v1.endpoints import (
+    auth,
+    posts,
+    likes,
+    comments,
+    follows,
+    users,
+    search,
+    notifications,
+    stories,
+    messages,
+    premium,
+    admin,
+)
 
 api_router = APIRouter(prefix="/api/v1")
 
@@ -16,4 +29,5 @@ api_router.include_router(search.router)
 api_router.include_router(notifications.router)
 api_router.include_router(stories.router)
 api_router.include_router(messages.router)
-
+api_router.include_router(premium.router)
+api_router.include_router(admin.router)

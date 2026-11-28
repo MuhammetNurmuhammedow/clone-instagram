@@ -83,7 +83,19 @@ def _detect_best_encoder() -> str:
     return "libx264"
 
 
-GPU_ENCODER = _detect_best_encoder()
+_ENCODER_CACHE: Optional[str] = None
+
+
+def get_encoder() -> str:
+    """
+    Lazily detect the encoder the first time a video is processed.
+    (Previously this ran at import time, which made the *API server* spawn an
+    FFmpeg probe on startup because posts.py imports this module.)
+    """
+    global _ENCODER_CACHE
+    if _ENCODER_CACHE is None:
+        _ENCODER_CACHE = _detect_best_encoder()
+    return _ENCODER_CACHE
 
 
 # ─────────────────────────── Video Probing ───────────────────────────────
@@ -374,9 +386,10 @@ async def process_video(post_id: int, upload_path: str) -> bool:
 
             # Encode all variants concurrently (they don't share GPU memory anyway)
             has_audio = probe.get("has_audio", True)
+            encoder = await asyncio.to_thread(get_encoder)
             coros = [
                 _encode_hls_variant(
-                    upload_path, hls_root, name, w, h, crf, bw, ab, GPU_ENCODER, has_audio=has_audio
+                    upload_path, hls_root, name, w, h, crf, bw, ab, encoder, has_audio=has_audio
                 )
                 for name, w, h, crf, bw, ab in applicable
             ]
@@ -388,7 +401,7 @@ async def process_video(post_id: int, upload_path: str) -> bool:
                     logger.warning("variant_skipped", profile=applicable[i][0])
                     continue
                 name, w, h, crf, bw, ab = applicable[i]
-                rel_path = str(playlist_path.relative_to(MEDIA_ROOT))
+                rel_path = playlist_path.relative_to(MEDIA_ROOT).as_posix()
                 encoded_variants.append({
                     "name": name,
                     "width": w,
@@ -410,11 +423,11 @@ async def process_video(post_id: int, upload_path: str) -> bool:
 
             # Write master playlist
             master_path = await _write_master_playlist(hls_root, encoded_variants)
-            master_rel = str(master_path.relative_to(MEDIA_ROOT))
+            master_rel = master_path.relative_to(MEDIA_ROOT).as_posix()
 
             # Generate thumbnail
             thumb_path = await _generate_thumbnail(upload_path, hls_root)
-            thumb_rel = str(thumb_path.relative_to(MEDIA_ROOT)) if thumb_path else None
+            thumb_rel = thumb_path.relative_to(MEDIA_ROOT).as_posix() if thumb_path else None
 
             # Persist to DB
             resolution_map = {
@@ -504,7 +517,7 @@ async def process_photo(post_id: int, upload_path: str) -> bool:
                 file_name = f"{size_name}.webp"
                 out_path = photos_dir / file_name
                 await asyncio.to_thread(_save_webp, resized, str(out_path))
-                paths[size_name] = str(out_path.relative_to(MEDIA_ROOT))
+                paths[size_name] = out_path.relative_to(MEDIA_ROOT).as_posix()
 
             if media:
                 media.small_path  = paths.get("small")
@@ -661,10 +674,15 @@ class WorkerSettings:
 
 # ─────────────────────────── Enqueue Helper ──────────────────────────────
 
+_arq_pool = None
+
+
 async def enqueue_process_media(post_id: int, upload_path: str, is_video: bool) -> None:
+    """Enqueue a media job, reusing one ARQ Redis pool instead of opening one per upload."""
+    global _arq_pool
     import arq
-    redis = await arq.create_pool(
-        arq.connections.RedisSettings.from_dsn(settings.ARQ_REDIS_URL)
-    )
-    await redis.enqueue_job("task_process_media", post_id, upload_path, is_video)
-    await redis.aclose()
+    if _arq_pool is None:
+        _arq_pool = await arq.create_pool(
+            arq.connections.RedisSettings.from_dsn(settings.ARQ_REDIS_URL)
+        )
+    await _arq_pool.enqueue_job("task_process_media", post_id, upload_path, is_video)
