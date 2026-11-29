@@ -17,6 +17,7 @@ from app.core.config import settings
 from app.core.logging import setup_logging, logger
 from app.db.database import engine
 from app.db.redis_client import get_redis, close_redis
+from app.services.ws_manager import ws_manager
 
 # Windows: use asyncio event loop policy (uvloop not available)
 if sys.platform == "win32":
@@ -38,6 +39,8 @@ async def lifespan(app: FastAPI):
     await r.ping()
     logger.info("Redis connected")
 
+    await ws_manager.start()
+
     # Auto-create missing database tables (conversations, messages, etc.)
     try:
         from app.models.models import Base
@@ -49,6 +52,7 @@ async def lifespan(app: FastAPI):
 
     yield
 
+    await ws_manager.stop()
     await close_redis()
     await engine.dispose()
     logger.info("Shutdown complete")

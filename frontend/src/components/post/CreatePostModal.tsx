@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { X, Image as ImageIcon, Video, Upload } from "lucide-react";
+import { Image as ImageIcon, Upload, Video, X } from "lucide-react";
 import api from "@/lib/api";
+import ModalBackdrop from "@/components/ui/ModalBackdrop";
 
 interface CreatePostModalProps {
   onClose: () => void;
@@ -17,6 +18,14 @@ export default function CreatePostModal({ onClose }: CreatePostModalProps) {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const queryClient = useQueryClient();
 
+  useEffect(() => {
+    return () => {
+      if (preview && preview.startsWith("blob:")) {
+        URL.revokeObjectURL(preview);
+      }
+    };
+  }, [preview]);
+
   const createMutation = useMutation({
     mutationFn: async () => {
       if (!file) throw new Error("Lütfen bir dosya seçin");
@@ -25,9 +34,8 @@ export default function CreatePostModal({ onClose }: CreatePostModalProps) {
       form.append("file", file);
       if (caption.trim()) form.append("caption", caption.trim());
 
-      // Do NOT set Content-Type manually! The browser must set multipart/form-data with the boundary parameter.
       return api.post("/posts/", form, {
-        timeout: 180000, // 3 minutes for video uploads
+        timeout: 180000,
       });
     },
     onSuccess: () => {
@@ -69,13 +77,16 @@ export default function CreatePostModal({ onClose }: CreatePostModalProps) {
   const isVideo = file?.type.startsWith("video/");
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-      <div className="bg-white dark:bg-gray-900 rounded-2xl w-full max-w-lg shadow-2xl">
+    <ModalBackdrop onClose={onClose} disabled={createMutation.isPending}>
+      <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden animate-modal-in">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b dark:border-gray-700">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 dark:border-gray-800">
           <h2 className="font-bold text-lg dark:text-white">Yeni Gönderi Paylaş</h2>
-          <button onClick={onClose} className="text-gray-500 hover:text-gray-700 dark:hover:text-gray-300">
-            <X size={22} />
+          <button
+            onClick={onClose}
+            className="text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 rounded-lg p-1"
+          >
+            <X size={20} />
           </button>
         </div>
 
@@ -83,21 +94,26 @@ export default function CreatePostModal({ onClose }: CreatePostModalProps) {
           {/* Drop zone */}
           {!file ? (
             <div
-              onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setIsDragging(true);
+              }}
               onDragLeave={() => setIsDragging(false)}
               onDrop={onDrop}
               className={`border-2 border-dashed rounded-xl p-10 text-center transition-colors ${
                 isDragging
                   ? "border-blue-500 bg-blue-50 dark:bg-blue-900/20"
-                  : "border-gray-300 dark:border-gray-600"
+                  : "border-gray-300 dark:border-gray-700"
               }`}
             >
               <div className="flex justify-center gap-3 mb-3 text-gray-400">
                 <ImageIcon size={28} />
                 <Video size={28} />
               </div>
-              <p className="text-gray-600 dark:text-gray-400 mb-3">Fotoğraf veya video sürükleyip bırakın</p>
-              <label className="cursor-pointer inline-flex items-center gap-2 bg-blue-500 text-white px-4 py-2 rounded-lg hover:bg-blue-600 transition text-sm font-medium">
+              <p className="text-gray-600 dark:text-gray-400 mb-3 text-sm">
+                Fotoğraf veya video sürükleyip bırakın
+              </p>
+              <label className="cursor-pointer inline-flex items-center gap-2 bg-blue-500 text-white px-4 py-2 rounded-xl hover:bg-blue-600 transition text-sm font-medium">
                 <Upload size={16} />
                 Dosya Seç
                 <input
@@ -123,8 +139,11 @@ export default function CreatePostModal({ onClose }: CreatePostModalProps) {
                 )}
               </div>
               <button
-                onClick={() => { setFile(null); setPreview(null); }}
-                className="absolute top-2 right-2 bg-black/60 text-white rounded-full p-1 hover:bg-black/80"
+                onClick={() => {
+                  setFile(null);
+                  setPreview(null);
+                }}
+                className="absolute top-2 right-2 bg-black/60 text-white rounded-full p-1.5 hover:bg-black/80 transition"
               >
                 <X size={16} />
               </button>
@@ -138,7 +157,7 @@ export default function CreatePostModal({ onClose }: CreatePostModalProps) {
             placeholder="Açıklama yaz... #etiketler"
             maxLength={2200}
             rows={3}
-            className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-800 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500 dark:text-white resize-none"
+            className="w-full px-3 py-2 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl text-sm outline-none focus:ring-2 focus:ring-blue-500 dark:text-white resize-none"
           />
 
           {/* File info */}
@@ -166,7 +185,6 @@ export default function CreatePostModal({ onClose }: CreatePostModalProps) {
           </button>
         </div>
       </div>
-    </div>
+    </ModalBackdrop>
   );
 }
-

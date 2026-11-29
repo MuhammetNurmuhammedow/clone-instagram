@@ -775,9 +775,16 @@ export default function AdminPage() {
                         <p className="text-xs text-gray-600 dark:text-gray-300 truncate max-w-md">
                           {p.caption || `Gönderi #${p.id}`}
                         </p>
-                        <p className="text-[11px] text-gray-400">
-                          ❤️ {p.like_count} • 💬 {p.comment_count} •{" "}
-                          {new Date(p.created_at).toLocaleDateString("tr-TR")}
+                        <p className="text-[11px] text-gray-400 flex items-center gap-2 mt-0.5">
+                          <span className="inline-flex items-center gap-1">
+                            <Heart size={11} className="text-rose-500" />
+                            {p.like_count}
+                          </span>
+                          <span className="inline-flex items-center gap-1">
+                            <MessageSquare size={11} className="text-blue-500" />
+                            {p.comment_count}
+                          </span>
+                          <span>• {new Date(p.created_at).toLocaleDateString("tr-TR")}</span>
                         </p>
                       </div>
                     </div>
@@ -867,8 +874,10 @@ export default function AdminPage() {
                             Yanıt
                           </span>
                         )}
-                        <span className="text-gray-400">
-                          ❤️ {c.like_count} • {new Date(c.created_at).toLocaleDateString("tr-TR")}
+                        <span className="text-gray-400 inline-flex items-center gap-1.5">
+                          <Heart size={11} className="text-rose-500" />
+                          <span>{c.like_count}</span>
+                          <span>• {new Date(c.created_at).toLocaleDateString("tr-TR")}</span>
                         </span>
                       </div>
                       <p className="text-sm text-gray-700 dark:text-gray-300 mt-1 break-words">{c.content}</p>

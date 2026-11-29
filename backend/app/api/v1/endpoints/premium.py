@@ -21,7 +21,7 @@ from app.schemas.schemas import (
     PremiumTopPost,
 )
 from app.services import redis_service as rs
-from app.services.notification_service import create_notification
+from app.services.notification_service import create_notification, push_notification_realtime
 
 router = APIRouter(prefix="/premium", tags=["premium"])
 
@@ -116,7 +116,8 @@ async def create_premium_request(
     admins_res = await db.execute(
         select(User.id).where(User.is_admin == True, User.is_active == True)
     )
-    for admin_id in admins_res.scalars().all():
+    admin_ids = list(admins_res.scalars().all())
+    for admin_id in admin_ids:
         await create_notification(
             db,
             recipient_id=admin_id,
@@ -127,6 +128,8 @@ async def create_premium_request(
 
     await db.commit()
     await db.refresh(req)
+    for admin_id in admin_ids:
+        await push_notification_realtime(admin_id, "premium_request", current_user.id)
     return PremiumRequestOut.model_validate(req)
 
 

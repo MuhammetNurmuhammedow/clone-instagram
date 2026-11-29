@@ -5,13 +5,13 @@ import Providers from "./providers";
 import Navbar from "@/components/ui/Navbar";
 
 export const metadata: Metadata = {
-  title: "Instagram Clone",
-  description: "A performance-first Instagram clone",
+  title: "Instaclone",
+  description: "Yüksek performanslı sosyal medya ve anlık mesajlaşma platformu",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="tr">
       <body className="font-sans bg-gray-50 dark:bg-gray-950 min-h-screen">
         <Providers>
           <Suspense fallback={<div className="h-14 md:w-60" />}>

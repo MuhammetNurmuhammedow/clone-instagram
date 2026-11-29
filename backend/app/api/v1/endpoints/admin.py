@@ -40,7 +40,7 @@ from app.schemas.schemas import (
     AdminUsersResponse,
 )
 from app.services import redis_service as rs
-from app.services.notification_service import create_notification
+from app.services.notification_service import create_notification, push_notification_realtime
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 MEDIA_ROOT = Path(settings.MEDIA_ROOT)
@@ -583,6 +583,7 @@ async def approve_premium_request(
     await db.commit()
     await db.refresh(req)
     await db.refresh(target_user)
+    await push_notification_realtime(target_user.id, "premium_approved", admin.id)
     await rs.invalidate_profile_cache(target_user.id)
     p_ids_res = await db.execute(select(Post.id).where(Post.user_id == target_user.id))
     for pid in p_ids_res.scalars().all():
@@ -626,4 +627,5 @@ async def reject_premium_request(
 
     await db.commit()
     await db.refresh(req)
+    await push_notification_realtime(target_user.id, "premium_rejected", admin.id)
     return _to_admin_req_out(req, target_user)

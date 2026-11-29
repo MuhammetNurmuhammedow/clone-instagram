@@ -209,6 +209,20 @@ async def block_user(
         await rs.invalidate_profile_cache(current_user.id)
         await rs.invalidate_profile_cache(target_user_id)
 
+        try:
+            from app.services.ws_manager import ws_manager
+            await ws_manager.send_to_users(
+                [current_user.id, target_user_id],
+                {
+                    "type": "block:updated",
+                    "blocker_id": current_user.id,
+                    "target_user_id": target_user_id,
+                    "is_blocked": True,
+                },
+            )
+        except Exception:
+            pass
+
     return BlockResponse(is_blocked=True, message="Kullanıcı engellendi")
 
 
@@ -230,6 +244,19 @@ async def unblock_user(
     await db.commit()
     await rs.invalidate_profile_cache(current_user.id)
     await rs.invalidate_profile_cache(target_user_id)
+    try:
+        from app.services.ws_manager import ws_manager
+        await ws_manager.send_to_users(
+            [current_user.id, target_user_id],
+            {
+                "type": "block:updated",
+                "blocker_id": current_user.id,
+                "target_user_id": target_user_id,
+                "is_blocked": False,
+            },
+        )
+    except Exception:
+        pass
     return BlockResponse(is_blocked=False, message="Engelleme kaldırıldı")
 
 

@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { LogIn, UserPlus, X, Lock } from "lucide-react";
+import { Lock, LogIn, UserPlus } from "lucide-react";
+import ModalBackdrop from "@/components/ui/ModalBackdrop";
 
 interface AuthPromptModalProps {
   isOpen: boolean;
@@ -19,8 +20,8 @@ export default function AuthPromptModal({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 select-none">
-      <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl max-w-sm w-full p-6 text-center shadow-2xl animate-in fade-in zoom-in-95 duration-150">
+    <ModalBackdrop onClose={onClose}>
+      <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl max-w-sm w-full p-6 text-center shadow-2xl animate-modal-in select-none">
         <div className="w-12 h-12 bg-gradient-to-tr from-purple-500 to-pink-500 text-white rounded-full flex items-center justify-center mx-auto mb-4 shadow-md">
           <Lock size={22} />
         </div>
@@ -55,7 +56,6 @@ export default function AuthPromptModal({
           </button>
         </div>
       </div>
-    </div>
+    </ModalBackdrop>
   );
 }
-

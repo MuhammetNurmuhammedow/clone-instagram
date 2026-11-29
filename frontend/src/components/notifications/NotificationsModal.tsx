@@ -1,10 +1,12 @@
 "use client";
 
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Image from "next/image";
 import Link from "next/link";
-import { Heart, MessageCircle, UserPlus, CheckCheck, X, Send, Crown } from "lucide-react";
+import { CheckCheck, Crown, Heart, MessageCircle, Send, UserPlus, X } from "lucide-react";
 import api, { resolveMediaUrl } from "@/lib/api";
+import { formatTimeAgo } from "@/lib/time";
+import ModalBackdrop from "@/components/ui/ModalBackdrop";
 import type { Notification, NotificationsResponse } from "@/types";
 
 interface NotificationsModalProps {
@@ -29,15 +31,6 @@ export default function NotificationsModal({ onClose }: NotificationsModalProps)
       queryClient.invalidateQueries({ queryKey: ["unread-notifications-count"] });
     },
   });
-
-  const timeAgo = (dateStr: string) => {
-    const diff = Date.now() - new Date(dateStr).getTime();
-    const mins = Math.floor(diff / 60000);
-    if (mins < 60) return `${mins}dk`;
-    const hrs = Math.floor(mins / 60);
-    if (hrs < 24) return `${hrs}sa`;
-    return `${Math.floor(hrs / 24)}g`;
-  };
 
   const getIcon = (type: string) => {
     switch (type) {
@@ -93,8 +86,11 @@ export default function NotificationsModal({ onClose }: NotificationsModalProps)
   const notifications = data?.notifications || [];
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-start justify-center pt-16 px-4">
-      <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl max-w-md w-full shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+    <ModalBackdrop
+      onClose={onClose}
+      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-start justify-center pt-16 px-4"
+    >
+      <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl max-w-md w-full shadow-2xl overflow-hidden animate-modal-in">
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100 dark:border-gray-800">
           <div className="flex items-center gap-2">
@@ -194,7 +190,9 @@ export default function NotificationsModal({ onClose }: NotificationsModalProps)
                       <span className="font-bold hover:underline">{n.sender.username}</span>{" "}
                       {getActionText(n)}
                     </p>
-                    <p className="text-[10px] text-gray-400 mt-0.5">{timeAgo(n.created_at)}</p>
+                    <p className="text-[10px] text-gray-400 mt-0.5">
+                      {formatTimeAgo(n.created_at)}
+                    </p>
                   </div>
                 </Link>
               );
@@ -202,7 +200,6 @@ export default function NotificationsModal({ onClose }: NotificationsModalProps)
           )}
         </div>
       </div>
-    </div>
+    </ModalBackdrop>
   );
 }
-

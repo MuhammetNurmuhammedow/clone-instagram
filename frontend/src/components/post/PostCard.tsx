@@ -1,26 +1,29 @@
 "use client";
 
-import { memo, useCallback, useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useInView } from "react-intersection-observer";
 import VideoPlayer from "@/components/video/VideoPlayer";
 import type { Post } from "@/types";
 import {
-  Heart,
-  MessageCircle,
   Bookmark,
-  MoreHorizontal,
   ChevronLeft,
   ChevronRight,
   Edit2,
+  Heart,
+  MessageCircle,
+  MoreHorizontal,
   Trash2,
   X,
 } from "lucide-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import api, { resolveMediaUrl } from "@/lib/api";
+import { useClickOutside, useEscapeKey } from "@/lib/hooks";
+import { formatTimeAgo } from "@/lib/time";
 import { useAuthStore } from "@/store/authStore";
 import AuthPromptModal from "@/components/ui/AuthPromptModal";
+import ModalBackdrop from "@/components/ui/ModalBackdrop";
 import PremiumBadge from "@/components/ui/PremiumBadge";
 import CommentSection from "@/components/post/CommentSection";
 
@@ -46,6 +49,10 @@ function PostCard({ post }: PostCardProps) {
   const [editCaption, setEditCaption] = useState(post.caption || "");
   const [isDeleting, setIsDeleting] = useState(false);
   const [showAuthPrompt, setShowAuthPrompt] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useClickOutside(menuRef, () => setShowMenu(false), showMenu);
+  useEscapeKey(() => setShowMenu(false), showMenu);
 
   // Sync local state when post prop updates from query refetches or detail view
   useEffect(() => {
@@ -187,15 +194,6 @@ function PostCard({ post }: PostCardProps) {
   const hasMultipleMedia = mediaList.length > 1;
   const hasVideo = post.post_type === "video" && post.video_variants?.length > 0;
 
-  const timeAgo = (dateStr: string) => {
-    const diff = Date.now() - new Date(dateStr).getTime();
-    const mins = Math.floor(diff / 60000);
-    if (mins < 60) return `${mins}m`;
-    const hrs = Math.floor(mins / 60);
-    if (hrs < 24) return `${hrs}h`;
-    return `${Math.floor(hrs / 24)}d`;
-  };
-
   return (
     <article className="relative bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl overflow-hidden mb-6 shadow-sm transition">
       {/* Header */}
@@ -224,12 +222,12 @@ function PostCard({ post }: PostCardProps) {
               <span>{post.author?.username}</span>
               <PremiumBadge isPremium={post.author?.is_premium} size="xs" />
             </p>
-            <p className="text-[11px] text-gray-400">{timeAgo(post.created_at)}</p>
+            <p className="text-[11px] text-gray-400">{formatTimeAgo(post.created_at)}</p>
           </div>
         </Link>
 
         {canDeletePost && (
-          <div className="relative">
+          <div ref={menuRef} className="relative">
             <button
               onClick={() => setShowMenu((prev) => !prev)}
               className="p-1.5 rounded-lg text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 transition"
@@ -239,7 +237,7 @@ function PostCard({ post }: PostCardProps) {
             </button>
 
             {showMenu && (
-              <div className="absolute right-0 top-8 z-30 w-36 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-lg py-1 divide-y divide-gray-100 dark:divide-gray-700 animate-in fade-in zoom-in-95 duration-100">
+              <div className="absolute right-0 top-8 z-30 w-36 bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl shadow-lg py-1 divide-y divide-gray-100 dark:divide-gray-700 animate-modal-in">
                 {isOwner && (
                   <button
                     onClick={() => {
@@ -277,7 +275,7 @@ function PostCard({ post }: PostCardProps) {
           />
         ) : post.post_type === "video" && post.status === "processing" ? (
           <div className="aspect-video bg-gray-950 flex flex-col items-center justify-center p-6 text-center text-white">
-            <div className="w-10 h-10 border-3 border-blue-500 border-t-transparent rounded-full animate-spin mb-3" />
+            <div className="w-10 h-10 border-[3px] border-blue-500 border-t-transparent rounded-full animate-spin mb-3" />
             <p className="font-semibold text-sm">Video fMP4 HLS Formatına İşleniyor...</p>
             <p className="text-xs text-gray-400 mt-1">Birkaç saniye içinde hazır olacak</p>
           </div>
@@ -374,7 +372,7 @@ function PostCard({ post }: PostCardProps) {
 
         {likeCount > 0 && (
           <p className="font-semibold text-sm dark:text-white mb-1">
-            {likeCount.toLocaleString()} beğenme
+            {likeCount.toLocaleString()} beğeni
           </p>
         )}
 
@@ -429,8 +427,8 @@ function PostCard({ post }: PostCardProps) {
 
       {/* ── Edit Caption Modal ── */}
       {isEditing && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl max-w-sm w-full p-5 shadow-2xl animate-in fade-in zoom-in-95">
+        <ModalBackdrop onClose={() => setIsEditing(false)} disabled={editMutation.isPending}>
+          <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl max-w-sm w-full p-5 shadow-2xl animate-modal-in">
             <div className="flex items-center justify-between mb-4">
               <h3 className="font-bold text-base dark:text-white">Açıklamayı Düzenle</h3>
               <button
@@ -463,13 +461,13 @@ function PostCard({ post }: PostCardProps) {
               </button>
             </div>
           </div>
-        </div>
+        </ModalBackdrop>
       )}
 
       {/* ── Delete Confirmation Modal ── */}
       {isDeleting && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl max-w-sm w-full p-6 text-center shadow-2xl animate-in fade-in zoom-in-95">
+        <ModalBackdrop onClose={() => setIsDeleting(false)} disabled={deleteMutation.isPending}>
+          <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl max-w-sm w-full p-6 text-center shadow-2xl animate-modal-in">
             <div className="w-12 h-12 bg-red-100 dark:bg-red-950/40 text-red-500 rounded-full flex items-center justify-center mx-auto mb-3">
               <Trash2 size={22} />
             </div>
@@ -493,7 +491,7 @@ function PostCard({ post }: PostCardProps) {
               </button>
             </div>
           </div>
-        </div>
+        </ModalBackdrop>
       )}
       {/* ── Auth Prompt Modal for guests ── */}
       <AuthPromptModal

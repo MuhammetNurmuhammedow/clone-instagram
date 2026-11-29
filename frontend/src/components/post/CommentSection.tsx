@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Heart, CornerDownRight, Trash2, X, Send } from "lucide-react";
 import api from "@/lib/api";
+import { formatTimeAgo } from "@/lib/time";
 import { useAuthStore } from "@/store/authStore";
 import PremiumBadge from "@/components/ui/PremiumBadge";
 import type { Comment, CommentLikeResponse, CommentsResponse } from "@/types";
@@ -140,16 +141,6 @@ export default function CommentSection({
       currentUser.id === postOwnerId ||
       !!currentUser.is_admin);
 
-  const timeAgo = (dateStr: string) => {
-    const diff = Date.now() - new Date(dateStr).getTime();
-    const mins = Math.max(0, Math.floor(diff / 60000));
-    if (mins < 1) return "şimdi";
-    if (mins < 60) return `${mins}dk`;
-    const hrs = Math.floor(mins / 60);
-    if (hrs < 24) return `${hrs}sa`;
-    return `${Math.floor(hrs / 24)}g`;
-  };
-
   const renderCommentRow = (c: Comment, rootParentId: number, isReply = false) => {
     const uname = c.author?.username || "kullanıcı";
     return (
@@ -172,7 +163,7 @@ export default function CommentSection({
           </div>
 
           <div className="flex items-center gap-3 mt-1 text-[11px] text-gray-400">
-            <span>{timeAgo(c.created_at)}</span>
+            <span>{formatTimeAgo(c.created_at)}</span>
             {c.like_count > 0 && (
               <span className="font-medium text-gray-500 dark:text-gray-400">
                 {c.like_count} beğeni

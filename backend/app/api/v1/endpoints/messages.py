@@ -1,79 +1,42 @@
 """
 Direct Messaging (DM) endpoints
 Features:
-- 1-on-1 private messaging
-- Unlimited chat for mutual followers (friends) OR if recipient has replied
+- 1-on-1 private messaging (REST + real-time WebSocket fan-out via message_service)
+- Unlimited chat for mutual followers (friends), replied chats, or active Premium users
 - Strict 3-message quota for non-mutual connections until mutual follow or recipient reply
-- Block & unblock support:
-  - Blocked users cannot message blocker
-  - Blocker cannot read blocked user's messages until unblocking
-  - Blocked status indicators returned to clients
+- Block & unblock support
 - Message reply support (reply_to_id with preview snippet)
-- Read receipts, unread badge counter, and notifications
+- Read receipts & unread badge counter
 """
-from datetime import datetime, timezone
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, and_, or_, update
 from sqlalchemy.orm import selectinload
 
 from app.api.v1.deps import CurrentUser, is_user_premium
 from app.db.database import get_db
-from app.models.models import Conversation, Message, User, Follow, Block
+from app.models.models import Block, Conversation, Follow, Message, User
 from app.schemas.schemas import (
+    ConversationDetailResponse,
+    ConversationOut,
     MessageCreate,
     MessageOut,
-    ConversationOut,
-    ConversationDetailResponse,
+    MessageReplySnippet,
     SendMessageResponse,
     UserPublic,
-    MessageReplySnippet,
 )
-from app.services.notification_service import create_notification
+from app.services.message_service import (
+    NON_MUTUAL_MESSAGE_LIMIT,
+    check_mutual,
+    has_replied,
+    is_blocked,
+    mark_conversation_read,
+    send_direct_message,
+)
 
 router = APIRouter(prefix="/messages", tags=["messages"])
-
-NON_MUTUAL_MESSAGE_LIMIT = 3
-
-
-async def _is_following(follower_id: int, following_id: int, db: AsyncSession) -> bool:
-    res = await db.execute(
-        select(Follow.id).where(
-            Follow.follower_id == follower_id,
-            Follow.following_id == following_id,
-        )
-    )
-    return res.scalar_one_or_none() is not None
-
-
-async def _check_mutual(user_a_id: int, user_b_id: int, db: AsyncSession) -> bool:
-    a_follows_b = await _is_following(user_a_id, user_b_id, db)
-    if not a_follows_b:
-        return False
-    b_follows_a = await _is_following(user_b_id, user_a_id, db)
-    return b_follows_a
-
-
-async def _is_blocked(blocker_id: int, blocked_id: int, db: AsyncSession) -> bool:
-    res = await db.execute(
-        select(Block.id).where(
-            Block.blocker_id == blocker_id,
-            Block.blocked_id == blocked_id,
-        )
-    )
-    return res.scalar_one_or_none() is not None
-
-
-async def _has_replied(conversation_id: int, user_id: int, db: AsyncSession) -> bool:
-    """True if user_id has sent at least one message in this conversation."""
-    res = await db.execute(
-        select(Message.id).where(
-            Message.conversation_id == conversation_id,
-            Message.sender_id == user_id,
-        ).limit(1)
-    )
-    return res.scalar_one_or_none() is not None
 
 
 @router.get("/unread-count")
@@ -101,7 +64,7 @@ async def list_conversations(
     db: AsyncSession = Depends(get_db),
     limit: int = Query(default=30, le=50),
 ):
-    """List all active conversations for current user, ordered by latest message."""
+    """List all active conversations for current user, ordered by latest message (bulk queried)."""
     query = (
         select(Conversation)
         .where(
@@ -119,43 +82,105 @@ async def list_conversations(
     )
     result = await db.execute(query)
     conversations = result.scalars().all()
+    if not conversations:
+        return []
 
-    out: List[ConversationOut] = []
+    conv_pairs: list[tuple[Conversation, User]] = []
     for conv in conversations:
         other_user = conv.user2 if conv.user1_id == current_user.id else conv.user1
-        if not other_user:
-            continue
+        if other_user:
+            conv_pairs.append((conv, other_user))
+    if not conv_pairs:
+        return []
 
-        is_mutual = await _check_mutual(current_user.id, other_user.id, db)
-        is_blocked_by_me = await _is_blocked(current_user.id, other_user.id, db)
-        is_blocked_by_other = await _is_blocked(other_user.id, current_user.id, db)
-        has_replied = await _has_replied(conv.id, other_user.id, db)
-        is_unlimited = is_mutual or has_replied or is_user_premium(current_user)
+    conv_ids = [c.id for c, _ in conv_pairs]
+    other_ids = [u.id for _, u in conv_pairs]
 
-        # Count unread messages
-        unread_res = await db.execute(
-            select(func.count(Message.id)).where(
-                Message.conversation_id == conv.id,
-                Message.recipient_id == current_user.id,
-                Message.is_read == False,
+    # 1. Bulk follow links (both directions)
+    follow_res = await db.execute(
+        select(Follow.follower_id, Follow.following_id).where(
+            or_(
+                and_(Follow.follower_id == current_user.id, Follow.following_id.in_(other_ids)),
+                and_(Follow.follower_id.in_(other_ids), Follow.following_id == current_user.id),
             )
         )
-        unread_count = unread_res.scalar_one() or 0
+    )
+    i_follow: set[int] = set()
+    follows_me: set[int] = set()
+    for fid, fwing in follow_res.all():
+        if fid == current_user.id:
+            i_follow.add(fwing)
+        else:
+            follows_me.add(fid)
 
+    # 2. Bulk block links (both directions)
+    block_res = await db.execute(
+        select(Block.blocker_id, Block.blocked_id).where(
+            or_(
+                and_(Block.blocker_id == current_user.id, Block.blocked_id.in_(other_ids)),
+                and_(Block.blocker_id.in_(other_ids), Block.blocked_id == current_user.id),
+            )
+        )
+    )
+    blocked_by_me: set[int] = set()
+    blocked_by_other: set[int] = set()
+    for blocker_id, blocked_id in block_res.all():
+        if blocker_id == current_user.id:
+            blocked_by_me.add(blocked_id)
+        else:
+            blocked_by_other.add(blocker_id)
+
+    # 3. Bulk unread incoming counts per conversation
+    unread_res = await db.execute(
+        select(Message.conversation_id, func.count(Message.id))
+        .where(
+            Message.conversation_id.in_(conv_ids),
+            Message.recipient_id == current_user.id,
+            Message.is_read == False,
+        )
+        .group_by(Message.conversation_id)
+    )
+    unread_map = {cid: cnt for cid, cnt in unread_res.all()}
+
+    # 4. Bulk sent message counts & other-party reply existence per conversation
+    sent_res = await db.execute(
+        select(Message.conversation_id, func.count(Message.id))
+        .where(
+            Message.conversation_id.in_(conv_ids),
+            Message.sender_id == current_user.id,
+        )
+        .group_by(Message.conversation_id)
+    )
+    sent_map = {cid: cnt for cid, cnt in sent_res.all()}
+
+    replied_res = await db.execute(
+        select(Message.conversation_id)
+        .where(
+            Message.conversation_id.in_(conv_ids),
+            Message.sender_id != current_user.id,
+        )
+        .distinct()
+    )
+    replied_convs = set(replied_res.scalars().all())
+
+    me_premium = is_user_premium(current_user)
+    out: List[ConversationOut] = []
+
+    for conv, other_user in conv_pairs:
+        oid = other_user.id
+        is_mutual = oid in i_follow and oid in follows_me
+        is_blocked_by_me = oid in blocked_by_me
+        is_blocked_by_other = oid in blocked_by_other
+        replied = conv.id in replied_convs
+        is_unlimited = is_mutual or replied or me_premium
+
+        unread_count = 0 if is_blocked_by_me else (unread_map.get(conv.id, 0) or 0)
         messages_left: Optional[int] = None
         if not is_unlimited:
-            sent_res = await db.execute(
-                select(func.count(Message.id)).where(
-                    Message.conversation_id == conv.id,
-                    Message.sender_id == current_user.id,
-                )
-            )
-            sent_count = sent_res.scalar_one() or 0
+            sent_count = sent_map.get(conv.id, 0) or 0
             messages_left = max(0, NON_MUTUAL_MESSAGE_LIMIT - sent_count)
 
-        last_text = conv.last_message_text
-        if is_blocked_by_me:
-            last_text = "Engellenen kullanıcı"
+        last_text = "Engellenen kullanıcı" if is_blocked_by_me else conv.last_message_text
 
         out.append(
             ConversationOut(
@@ -163,9 +188,9 @@ async def list_conversations(
                 other_user=UserPublic.model_validate(other_user),
                 last_message_text=last_text,
                 last_message_at=conv.last_message_at,
-                unread_count=unread_count if not is_blocked_by_me else 0,
+                unread_count=unread_count,
                 is_mutual=is_mutual,
-                has_replied=has_replied,
+                has_replied=replied,
                 is_unlimited=is_unlimited,
                 messages_left=messages_left,
                 is_blocked_by_me=is_blocked_by_me,
@@ -199,9 +224,9 @@ async def get_or_start_user_conversation(
     target_user_public = UserPublic.model_validate(target_user)
     current_user_public = UserPublic.model_validate(current_user)
 
-    is_mutual = await _check_mutual(current_user.id, target_user_id, db)
-    is_blocked_by_me = await _is_blocked(current_user.id, target_user_id, db)
-    is_blocked_by_other = await _is_blocked(target_user_id, current_user.id, db)
+    is_mutual = await check_mutual(current_user.id, target_user_id, db)
+    is_blocked_by_me = await is_blocked(current_user.id, target_user_id, db)
+    is_blocked_by_other = await is_blocked(target_user_id, current_user.id, db)
 
     u1, u2 = min(current_user.id, target_user_id), max(current_user.id, target_user_id)
     conv_res = await db.execute(
@@ -214,26 +239,15 @@ async def get_or_start_user_conversation(
 
     messages_out: List[MessageOut] = []
     messages_left: Optional[int] = None
-    has_replied = False
+    replied = False
 
     if conv:
-        has_replied = await _has_replied(conv.id, target_user_id, db)
-        is_unlimited = is_mutual or has_replied or is_user_premium(current_user)
+        replied = await has_replied(conv.id, target_user_id, db)
+        is_unlimited = is_mutual or replied or is_user_premium(current_user)
 
-        # Mark incoming unread messages as read (only if not blocked by me)
         if not is_blocked_by_me:
-            await db.execute(
-                update(Message)
-                .where(
-                    Message.conversation_id == conv.id,
-                    Message.recipient_id == current_user.id,
-                    Message.is_read == False,
-                )
-                .values(is_read=True)
-            )
-            await db.commit()
+            await mark_conversation_read(db, current_user.id, conv.id)
 
-            # Fetch the LATEST 100 messages (then show them oldest → newest)
             msg_res = await db.execute(
                 select(Message)
                 .where(Message.conversation_id == conv.id)
@@ -241,25 +255,30 @@ async def get_or_start_user_conversation(
                 .limit(100)
             )
             raw_msgs = list(reversed(msg_res.scalars().all()))
-
-            # Map raw messages by ID for fast reply snippet resolution
             msg_map = {m.id: m for m in raw_msgs}
 
+            missing_reply_ids = {
+                m.reply_to_id for m in raw_msgs if m.reply_to_id and m.reply_to_id not in msg_map
+            }
+            if missing_reply_ids:
+                p_res = await db.execute(
+                    select(Message).where(Message.id.in_(missing_reply_ids))
+                )
+                for p in p_res.scalars().all():
+                    msg_map[p.id] = p
+
             for m in raw_msgs:
-                sender_obj = current_user_public if m.sender_id == current_user.id else target_user_public
+                sender_obj = (
+                    current_user_public if m.sender_id == current_user.id else target_user_public
+                )
                 reply_snippet: Optional[MessageReplySnippet] = None
-                if m.reply_to_id:
-                    parent = msg_map.get(m.reply_to_id)
-                    if not parent:
-                        # Fetch from DB if outside the slice
-                        p_res = await db.execute(select(Message).where(Message.id == m.reply_to_id))
-                        parent = p_res.scalar_one_or_none()
-                    if parent:
-                        reply_snippet = MessageReplySnippet(
-                            id=parent.id,
-                            sender_id=parent.sender_id,
-                            content=parent.content[:200],
-                        )
+                if m.reply_to_id and m.reply_to_id in msg_map:
+                    parent = msg_map[m.reply_to_id]
+                    reply_snippet = MessageReplySnippet(
+                        id=parent.id,
+                        sender_id=parent.sender_id,
+                        content=parent.content[:200],
+                    )
 
                 messages_out.append(
                     MessageOut(
@@ -294,8 +313,8 @@ async def get_or_start_user_conversation(
         conversation_id=conv.id if conv else None,
         other_user=target_user_public,
         is_mutual=is_mutual,
-        has_replied=has_replied,
-        is_unlimited=is_mutual or has_replied or is_user_premium(current_user),
+        has_replied=replied,
+        is_unlimited=is_mutual or replied or is_user_premium(current_user),
         messages_left=messages_left,
         is_blocked_by_me=is_blocked_by_me,
         is_blocked_by_other=is_blocked_by_other,
@@ -310,155 +329,13 @@ async def send_message(
     current_user: CurrentUser,
     db: AsyncSession = Depends(get_db),
 ):
-    """
-    Send a direct message to a user.
-    Enforces rules:
-    - Block check: blocker or blocked users cannot send messages
-    - Mutual followers OR replied chat: Unlimited messaging
-    - Non-mutual & no reply: Sender is capped at 3 messages until recipient replies or follows back
-    """
-    if target_user_id == current_user.id:
-        raise HTTPException(status_code=400, detail="Kendinize mesaj gönderemezsiniz")
-
-    target_res = await db.execute(
-        select(User).where(User.id == target_user_id, User.is_active == True)
-    )
-    target_user = target_res.scalar_one_or_none()
-    if not target_user:
-        raise HTTPException(status_code=404, detail="Kullanıcı bulunamadı")
-
-    # 1. Block checks
-    is_blocked_by_me = await _is_blocked(current_user.id, target_user_id, db)
-    if is_blocked_by_me:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Bu kullanıcıyı engellediniz. Mesaj gönderebilmek için önce kullanıcının engelini kaldırmalısınız.",
-        )
-
-    is_blocked_by_other = await _is_blocked(target_user_id, current_user.id, db)
-    if is_blocked_by_other:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Bu kullanıcı tarafından engellendiğiniz için mesaj gönderemezsiniz.",
-        )
-
-    # 2. Relationship and reply status
-    is_mutual = await _check_mutual(current_user.id, target_user_id, db)
-
-    u1, u2 = min(current_user.id, target_user_id), max(current_user.id, target_user_id)
-    conv_res = await db.execute(
-        select(Conversation).where(
-            Conversation.user1_id == u1,
-            Conversation.user2_id == u2,
-        )
-    )
-    conv = conv_res.scalar_one_or_none()
-
-    sent_count = 0
-    has_replied = False
-
-    if conv:
-        has_replied = await _has_replied(conv.id, target_user_id, db)
-        is_unlimited = is_mutual or has_replied or is_user_premium(current_user)
-
-        if not is_unlimited:
-            cnt_res = await db.execute(
-                select(func.count(Message.id)).where(
-                    Message.conversation_id == conv.id,
-                    Message.sender_id == current_user.id,
-                )
-            )
-            sent_count = cnt_res.scalar_one() or 0
-            if sent_count >= NON_MUTUAL_MESSAGE_LIMIT:
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="Bu kullanıcıya en fazla 3 mesaj gönderebilirsiniz. Karşı taraf yanıt verdiğinde veya karşılıklı takipleştiğinizde sohbet süresiz olarak açılacaktır.",
-                )
-    else:
-        # Create conversation container
-        conv = Conversation(
-            user1_id=u1,
-            user2_id=u2,
-            last_message_text=payload.content[:100],
-            last_message_at=datetime.now(timezone.utc),
-        )
-        db.add(conv)
-        await db.flush()
-
-    sender_public = UserPublic.model_validate(current_user)
-
-    # Verify reply_to_id if provided
-    reply_snippet: Optional[MessageReplySnippet] = None
-    if payload.reply_to_id:
-        p_res = await db.execute(
-            select(Message).where(
-                Message.id == payload.reply_to_id,
-                Message.conversation_id == conv.id,
-            )
-        )
-        parent_msg = p_res.scalar_one_or_none()
-        if parent_msg:
-            reply_snippet = MessageReplySnippet(
-                id=parent_msg.id,
-                sender_id=parent_msg.sender_id,
-                content=parent_msg.content[:200],
-            )
-
-    now = datetime.now(timezone.utc)
-    new_message = Message(
-        conversation_id=conv.id,
-        sender_id=current_user.id,
-        recipient_id=target_user_id,
+    """Send a direct message via REST (persists and emits real-time WebSocket events)."""
+    return await send_direct_message(
+        db=db,
+        current_user=current_user,
+        target_user_id=target_user_id,
         content=payload.content,
-        reply_to_id=payload.reply_to_id if reply_snippet else None,
-        is_read=False,
-        created_at=now,
-    )
-    db.add(new_message)
-
-    # Update conversation last activity
-    conv.last_message_text = payload.content[:100]
-    conv.last_message_at = now
-
-    # Notification for recipient
-    try:
-        await create_notification(
-            db,
-            recipient_id=target_user_id,
-            sender_id=current_user.id,
-            type="message",
-            comment_text=payload.content[:100],
-        )
-    except Exception:
-        pass
-
-    await db.commit()
-    await db.refresh(new_message)
-
-    is_unlimited = is_mutual or has_replied or is_user_premium(current_user)
-    messages_left = None
-    if not is_unlimited:
-        messages_left = max(0, NON_MUTUAL_MESSAGE_LIMIT - (sent_count + 1))
-
-    return SendMessageResponse(
-        message=MessageOut(
-            id=new_message.id,
-            conversation_id=new_message.conversation_id,
-            sender_id=new_message.sender_id,
-            recipient_id=new_message.recipient_id,
-            content=new_message.content,
-            is_read=new_message.is_read,
-            created_at=new_message.created_at,
-            sender=sender_public,
-            reply_to_id=new_message.reply_to_id,
-            reply_to=reply_snippet,
-        ),
-        is_mutual=is_mutual,
-        has_replied=has_replied,
-        is_unlimited=is_unlimited,
-        messages_left=messages_left,
-        is_blocked_by_me=False,
-        is_blocked_by_other=False,
+        reply_to_id=payload.reply_to_id,
     )
 
 
@@ -469,14 +346,5 @@ async def mark_conversation_as_read(
     db: AsyncSession = Depends(get_db),
 ):
     """Mark all incoming messages in a conversation as read."""
-    await db.execute(
-        update(Message)
-        .where(
-            Message.conversation_id == conversation_id,
-            Message.recipient_id == current_user.id,
-            Message.is_read == False,
-        )
-        .values(is_read=True)
-    )
-    await db.commit()
+    await mark_conversation_read(db, current_user.id, conversation_id)
     return {"success": True}

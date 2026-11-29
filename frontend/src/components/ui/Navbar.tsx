@@ -22,6 +22,7 @@ import NotificationsModal from "@/components/notifications/NotificationsModal";
 import AuthPromptModal from "@/components/ui/AuthPromptModal";
 import PremiumBadge from "@/components/ui/PremiumBadge";
 import { useAuthStore } from "@/store/authStore";
+import { useRealtime } from "@/lib/realtime";
 import { useQuery } from "@tanstack/react-query";
 import api, { resolveMediaUrl } from "@/lib/api";
 
@@ -34,8 +35,9 @@ export default function Navbar() {
   const [showNotifications, setShowNotifications] = useState(false);
   const [showAuthPrompt, setShowAuthPrompt] = useState(false);
   const { user, isAuthenticated, logout, refreshToken } = useAuthStore();
+  const { status: wsStatus } = useRealtime();
 
-  // Unread notification badge
+  // Unread notification badge (WebSocket pushes invalidations; polling only as offline fallback)
   const { data: unreadData } = useQuery<{ unread_count: number }>({
     queryKey: ["unread-notifications-count"],
     queryFn: async () => {
@@ -43,10 +45,10 @@ export default function Navbar() {
       return data;
     },
     enabled: isAuthenticated,
-    refetchInterval: 30_000,
+    refetchInterval: wsStatus === "connected" ? false : 30_000,
   });
 
-  // Unread messages badge
+  // Unread messages badge (WebSocket updates live; polling only as offline fallback)
   const { data: unreadMessagesData } = useQuery<{ unread_count: number }>({
     queryKey: ["unread-messages-count"],
     queryFn: async () => {
@@ -54,7 +56,7 @@ export default function Navbar() {
       return data;
     },
     enabled: isAuthenticated,
-    refetchInterval: 15_000,
+    refetchInterval: wsStatus === "connected" ? false : 30_000,
   });
 
   const handleLogout = async () => {
@@ -227,16 +229,16 @@ export default function Navbar() {
                   <button
                     key={idx}
                     onClick={item.action}
-                    className={`w-full flex items-center gap-4 px-3.5 py-3 rounded-2xl text-sm font-medium transition-all group ${
+                    className={`w-full flex items-center gap-4 px-3.5 py-3 rounded-2xl text-sm transition-all group ${
                       isActive
                         ? "bg-gray-100 dark:bg-gray-800 font-bold text-black dark:text-white"
-                        : "text-gray-700 dark:text-gray-300 hover:bg-gray-100/70 dark:hover:bg-gray-800/60 hover:text-black dark:hover:text-white"
+                        : "font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-100/70 dark:hover:bg-gray-800/60 hover:text-black dark:hover:text-white"
                     }`}
                   >
                     <div className="relative flex items-center justify-center">
                       <Icon size={24} className="group-hover:scale-105 transition-transform" />
                       {"badge" in item && typeof item.badge === "number" && item.badge > 0 && (
-                        <span className="absolute -top-1.5 -right-2 bg-red-500 text-white rounded-full text-[10px] font-bold px-1.5 min-w-[18px] h-[18px] flex items-center justify-center animate-pulse">
+                        <span className="absolute -top-1.5 -right-2 bg-red-500 text-white rounded-full text-[10px] font-bold px-1.5 min-w-[18px] h-[18px] flex items-center justify-center">
                           {item.badge > 9 ? "9+" : item.badge}
                         </span>
                       )}
@@ -250,10 +252,10 @@ export default function Navbar() {
                 <Link
                   key={idx}
                   href={item.href!}
-                  className={`flex items-center gap-4 px-3.5 py-3 rounded-2xl text-sm font-medium transition-all group ${
+                  className={`flex items-center gap-4 px-3.5 py-3 rounded-2xl text-sm transition-all group ${
                     isActive
                       ? "bg-gray-100 dark:bg-gray-800 font-bold text-black dark:text-white"
-                      : "text-gray-700 dark:text-gray-300 hover:bg-gray-100/70 dark:hover:bg-gray-800/60 hover:text-black dark:hover:text-white"
+                      : "font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-100/70 dark:hover:bg-gray-800/60 hover:text-black dark:hover:text-white"
                   }`}
                 >
                   <div className="relative flex items-center justify-center">
@@ -263,7 +265,7 @@ export default function Navbar() {
                       className="group-hover:scale-105 transition-transform"
                     />
                     {"badge" in item && typeof item.badge === "number" && item.badge > 0 && (
-                      <span className="absolute -top-1.5 -right-2 bg-red-500 text-white rounded-full text-[10px] font-bold px-1.5 min-w-[18px] h-[18px] flex items-center justify-center animate-pulse">
+                      <span className="absolute -top-1.5 -right-2 bg-red-500 text-white rounded-full text-[10px] font-bold px-1.5 min-w-[18px] h-[18px] flex items-center justify-center">
                         {item.badge > 9 ? "9+" : item.badge}
                       </span>
                     )}
@@ -382,7 +384,7 @@ export default function Navbar() {
             >
               <Bell size={24} />
               {unreadData && unreadData.unread_count > 0 && (
-                <span className="absolute top-1 right-1 w-4 h-4 bg-red-500 text-white rounded-full text-[10px] font-bold flex items-center justify-center animate-pulse">
+                <span className="absolute top-1 right-1 w-4 h-4 bg-red-500 text-white rounded-full text-[10px] font-bold flex items-center justify-center">
                   {unreadData.unread_count > 9 ? "9+" : unreadData.unread_count}
                 </span>
               )}
@@ -445,7 +447,7 @@ export default function Navbar() {
                   <div className="relative">
                     <Icon size={22} strokeWidth={isActive ? 2.5 : 2} />
                     {"badge" in item && typeof item.badge === "number" && item.badge > 0 && (
-                      <span className="absolute -top-1.5 -right-2 bg-red-500 text-white rounded-full text-[10px] font-bold px-1 min-w-[16px] h-[16px] flex items-center justify-center animate-pulse">
+                      <span className="absolute -top-1.5 -right-2 bg-red-500 text-white rounded-full text-[10px] font-bold px-1 min-w-[16px] h-[16px] flex items-center justify-center">
                         {item.badge > 9 ? "9+" : item.badge}
                       </span>
                     )}

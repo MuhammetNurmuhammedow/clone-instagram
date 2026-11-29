@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import Image from "next/image";
 import Link from "next/link";
-import { Film, Image as ImageIcon } from "lucide-react";
+import { Film, Heart, Image as ImageIcon, MessageCircle } from "lucide-react";
 import api, { resolveMediaUrl } from "@/lib/api";
 import type { Post } from "@/types";
 
@@ -60,13 +60,14 @@ function ExploreContent() {
                 href={`/p/${post.id}`}
                 className="relative aspect-square rounded-lg overflow-hidden group bg-gray-100 dark:bg-gray-800"
               >
-                {media?.thumbnail_path || media?.small_path || media?.medium_path ? (
+                {media?.thumbnail_path || media?.small_path || media?.medium_path || media?.original_path ? (
                   <Image
                     src={
                       resolveMediaUrl(
                         media.thumbnail_path ||
                         media.small_path ||
-                        media.medium_path
+                        media.medium_path ||
+                        media.original_path
                       ) || ""
                     }
                     alt={post.caption || "Explore post"}
@@ -89,8 +90,14 @@ function ExploreContent() {
 
                 {/* Hover overlay */}
                 <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition flex items-center justify-center text-white font-bold text-sm gap-4">
-                  <span>❤️ {post.like_count}</span>
-                  <span>💬 {post.comment_count}</span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <Heart size={16} className="fill-white" />
+                    {post.like_count}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <MessageCircle size={16} className="fill-white" />
+                    {post.comment_count}
+                  </span>
                 </div>
               </Link>
             );

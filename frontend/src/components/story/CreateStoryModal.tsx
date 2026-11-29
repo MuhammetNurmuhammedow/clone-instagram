@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Image from "next/image";
-import { X, Upload, Sparkles, Film } from "lucide-react";
+import { Sparkles, Upload, X } from "lucide-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import api from "@/lib/api";
 import { useAuthStore } from "@/store/authStore";
+import ModalBackdrop from "@/components/ui/ModalBackdrop";
 
 interface CreateStoryModalProps {
   onClose: () => void;
@@ -22,6 +23,14 @@ export default function CreateStoryModal({ onClose }: CreateStoryModalProps) {
   const [isVideo, setIsVideo] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    return () => {
+      if (preview && preview.startsWith("blob:")) {
+        URL.revokeObjectURL(preview);
+      }
+    };
+  }, [preview]);
+
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const selected = e.target.files?.[0];
     if (!selected) return;
@@ -29,6 +38,10 @@ export default function CreateStoryModal({ onClose }: CreateStoryModalProps) {
     if (selected.size > maxMb * 1024 * 1024) {
       setError(`Dosya boyutu ${maxMb}MB'tan küçük olmalıdır.`);
       return;
+    }
+
+    if (preview && preview.startsWith("blob:")) {
+      URL.revokeObjectURL(preview);
     }
 
     setFile(selected);
@@ -55,8 +68,8 @@ export default function CreateStoryModal({ onClose }: CreateStoryModalProps) {
   });
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4">
-      <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-3xl max-w-sm w-full overflow-hidden shadow-2xl animate-in fade-in zoom-in-95">
+    <ModalBackdrop onClose={onClose} disabled={storyMutation.isPending}>
+      <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-3xl max-w-sm w-full overflow-hidden shadow-2xl animate-modal-in">
         <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100 dark:border-gray-800">
           <div className="flex items-center gap-1.5 font-bold text-base dark:text-white">
             <Sparkles size={18} className="text-pink-500" />
@@ -82,7 +95,9 @@ export default function CreateStoryModal({ onClose }: CreateStoryModalProps) {
               <div className="w-14 h-14 bg-gradient-to-br from-pink-500 to-purple-600 text-white rounded-2xl flex items-center justify-center shadow-lg mb-3">
                 <Upload size={24} />
               </div>
-              <p className="font-semibold text-sm dark:text-white mb-1">Fotoğraf veya Video Seç</p>
+              <p className="font-semibold text-sm dark:text-white mb-1">
+                Fotoğraf veya Video Seç
+              </p>
               <p className="text-xs text-gray-400">
                 {isPremium
                   ? "48 saat boyunca aktif kalır (Premium • maks 100MB)"
@@ -98,9 +113,22 @@ export default function CreateStoryModal({ onClose }: CreateStoryModalProps) {
           ) : (
             <div className="relative aspect-[9/14] rounded-2xl overflow-hidden bg-black shadow-inner">
               {isVideo ? (
-                <video src={preview} controls className="w-full h-full object-contain" autoPlay muted loop />
+                <video
+                  src={preview}
+                  controls
+                  className="w-full h-full object-contain"
+                  autoPlay
+                  muted
+                  loop
+                />
               ) : (
-                <Image src={preview} alt="Story preview" fill className="object-contain" unoptimized />
+                <Image
+                  src={preview}
+                  alt="Story preview"
+                  fill
+                  className="object-contain"
+                  unoptimized
+                />
               )}
               <button
                 onClick={() => {
@@ -133,7 +161,6 @@ export default function CreateStoryModal({ onClose }: CreateStoryModalProps) {
           )}
         </div>
       </div>
-    </div>
+    </ModalBackdrop>
   );
 }
-

@@ -84,6 +84,10 @@ async def toggle_like(
 
     await db.commit()
 
+    if liked_now:
+        from app.services.notification_service import push_notification_realtime
+        await push_notification_realtime(post_owner_id, "like", current_user.id)
+
     # Mirror into Redis + drop cached post JSON
     try:
         await rs.sync_like_state(current_user.id, post_id, liked_now, new_count)

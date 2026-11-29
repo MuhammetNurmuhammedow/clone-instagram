@@ -315,9 +315,10 @@ async def toggle_follow(
             # Concurrent double-click: the follow already exists
             await db.rollback()
         else:
-            from app.services.notification_service import create_notification
+            from app.services.notification_service import create_notification, push_notification_realtime
             await create_notification(db, recipient_id=target_user_id, sender_id=current_user.id, type="follow")
             await db.commit()
+            await push_notification_realtime(target_user_id, "follow", current_user.id)
 
         # Fan-out: add target's recent ready posts to follower's feed
         recent = await db.execute(

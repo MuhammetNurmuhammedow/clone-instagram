@@ -4,7 +4,7 @@ import { memo } from "react";
 
 export default memo(function PostCardSkeleton() {
   return (
-    <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-xl overflow-hidden mb-4 animate-pulse">
+    <div className="bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 rounded-2xl overflow-hidden mb-6 shadow-sm animate-pulse">
       <div className="flex items-center gap-3 px-4 py-3">
         <div className="w-9 h-9 rounded-full bg-gray-200 dark:bg-gray-700" />
         <div className="flex-1 space-y-1">

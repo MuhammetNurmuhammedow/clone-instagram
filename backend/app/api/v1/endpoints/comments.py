@@ -108,6 +108,15 @@ async def create_comment(
     await db.commit()
     await db.refresh(comment)
 
+    from app.services.notification_service import push_notification_realtime
+    await push_notification_realtime(post_row.user_id, "comment", current_user.id)
+    if (
+        parent_user_id is not None
+        and parent_user_id != current_user.id
+        and parent_user_id != post_row.user_id
+    ):
+        await push_notification_realtime(parent_user_id, "comment_reply", current_user.id)
+
     # Mirror counter into Redis
     try:
         await rs.set_comment_count(post_id, new_count)
@@ -308,6 +317,9 @@ async def toggle_comment_like(
         liked_now = True
 
     await db.commit()
+    if liked_now:
+        from app.services.notification_service import push_notification_realtime
+        await push_notification_realtime(comment_row.user_id, "comment_like", current_user.id)
     return CommentLikeResponse(comment_id=comment_id, is_liked=liked_now, like_count=new_count)
 
 

@@ -11,13 +11,21 @@ interface VideoPlayerProps {
   thumbnail?: string;
   autoPlay?: boolean;
   muted?: boolean;
+  rounded?: boolean;
 }
 
 type Quality = "auto" | "360p" | "720p" | "2k";
 
-function VideoPlayer({ variants, thumbnail, autoPlay = false, muted = true }: VideoPlayerProps) {
+function VideoPlayer({
+  variants,
+  thumbnail,
+  autoPlay = false,
+  muted = true,
+  rounded = false,
+}: VideoPlayerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const hlsRef = useRef<Hls | null>(null);
+  const audioPillTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const autoPlayRef = useRef(autoPlay);
   autoPlayRef.current = autoPlay;
   const [quality, setQuality] = useState<Quality>("auto");
@@ -86,6 +94,9 @@ function VideoPlayer({ variants, thumbnail, autoPlay = false, muted = true }: Vi
     return () => {
       hlsRef.current?.destroy();
       hlsRef.current = null;
+      if (audioPillTimerRef.current) {
+        clearTimeout(audioPillTimerRef.current);
+      }
     };
   }, [masterUrl]);
 
@@ -137,14 +148,16 @@ function VideoPlayer({ variants, thumbnail, autoPlay = false, muted = true }: Vi
     v.muted = nextMuted;
     if (!nextMuted) {
       v.volume = 1.0;
-      setAudioPill("Ses Açık 🔊");
+      setAudioPill("Ses Açık");
     } else {
-      setAudioPill("Sessiz 🔇");
+      setAudioPill("Sessiz");
     }
     setIsMuted(nextMuted);
 
-    // Fade pill after 1.5s
-    setTimeout(() => {
+    if (audioPillTimerRef.current) {
+      clearTimeout(audioPillTimerRef.current);
+    }
+    audioPillTimerRef.current = setTimeout(() => {
       setAudioPill(null);
     }, 1500);
   };
@@ -156,7 +169,11 @@ function VideoPlayer({ variants, thumbnail, autoPlay = false, muted = true }: Vi
   };
 
   return (
-    <div className="relative bg-black rounded-lg overflow-hidden aspect-video group select-none">
+    <div
+      className={`relative w-full bg-black overflow-hidden aspect-video group select-none ${
+        rounded ? "rounded-lg" : ""
+      }`}
+    >
       {/* Skeleton */}
       {!isLoaded && (
         <div className="absolute inset-0 bg-gray-900 animate-pulse flex items-center justify-center">
@@ -181,9 +198,10 @@ function VideoPlayer({ variants, thumbnail, autoPlay = false, muted = true }: Vi
 
       {/* Center Audio pill notification */}
       {audioPill && (
-        <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-30 animate-in fade-in zoom-in-95 duration-100">
-          <div className="bg-black/75 backdrop-blur-md text-white text-xs font-semibold px-3 py-1.5 rounded-full shadow-lg">
-            {audioPill}
+        <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-30 animate-fade-in">
+          <div className="bg-black/75 backdrop-blur-md text-white text-xs font-semibold px-3 py-1.5 rounded-full shadow-lg flex items-center gap-1.5">
+            {isMuted ? <VolumeX size={14} /> : <Volume2 size={14} className="text-blue-400" />}
+            <span>{audioPill}</span>
           </div>
         </div>
       )}

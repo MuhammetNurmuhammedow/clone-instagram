@@ -50,3 +50,25 @@ async def create_notification(
     except Exception:
         pass
     return notif
+
+
+async def push_notification_realtime(
+    recipient_id: int,
+    notif_type: str,
+    sender_id: int,
+) -> None:
+    """Best-effort WebSocket notification ping after DB commit."""
+    if recipient_id == sender_id:
+        return
+    try:
+        from app.services.ws_manager import ws_manager
+        await ws_manager.send_to_user(
+            recipient_id,
+            {
+                "type": "notification:new",
+                "notification_type": notif_type,
+                "sender_id": sender_id,
+            },
+        )
+    except Exception:
+        pass

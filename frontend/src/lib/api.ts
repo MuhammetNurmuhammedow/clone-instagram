@@ -19,6 +19,17 @@ export const getApiBase = (): string => {
 
 export const API_BASE = getApiBase();
 
+export const getWsBase = (): string => {
+  const base = getApiBase();
+  if (base.startsWith("https://")) {
+    return `wss://${base.slice("https://".length)}`;
+  }
+  if (base.startsWith("http://")) {
+    return `ws://${base.slice("http://".length)}`;
+  }
+  return base;
+};
+
 export const resolveMediaUrl = (path: string | undefined | null): string => {
   if (!path) return "";
   // Normalise Windows path separators that may come from older DB rows
@@ -33,7 +44,7 @@ export const resolveMediaUrl = (path: string | undefined | null): string => {
   return url;
 };
 
-const readStoredToken = (key: "accessToken" | "refreshToken"): string | null => {
+export const readStoredToken = (key: "accessToken" | "refreshToken"): string | null => {
   if (typeof window === "undefined") return null;
   const direct = localStorage.getItem(key === "accessToken" ? "access_token" : "refresh_token");
   if (direct) return direct;
@@ -70,7 +81,7 @@ api.interceptors.request.use((config) => {
 // refresh calls in parallel would revoke each other and log the user out.
 let refreshPromise: Promise<string> | null = null;
 
-const refreshAccessToken = (): Promise<string> => {
+export const refreshAccessToken = (): Promise<string> => {
   if (!refreshPromise) {
     const refreshToken = readStoredToken("refreshToken");
     if (!refreshToken) return Promise.reject(new Error("No refresh token"));

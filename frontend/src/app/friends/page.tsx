@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import Image from "next/image";
 import Link from "next/link";
-import { Users, UserPlus, UserCheck, Sparkles, Search, X } from "lucide-react";
+import { Search, Send, Sparkles, UserCheck, UserPlus, Users, X } from "lucide-react";
 import api, { resolveMediaUrl } from "@/lib/api";
 import { useAuthStore } from "@/store/authStore";
 import PremiumBadge from "@/components/ui/PremiumBadge";
@@ -18,6 +18,7 @@ export default function FriendsPage() {
   const [activeTab, setActiveTab] = useState<FriendTab>("friends");
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedQ, setDebouncedQ] = useState("");
+  const [followedIds, setFollowedIds] = useState<Record<number, boolean>>({});
 
   const meId = currentUser?.id;
 
@@ -78,13 +79,18 @@ export default function FriendsPage() {
 
   // Toggle follow
   const followMutation = useMutation({
-    mutationFn: (targetId: number) => api.post(`/follows/${targetId}`),
-    onSuccess: () => {
+    mutationFn: async (targetId: number) => {
+      const { data } = await api.post(`/follows/${targetId}`);
+      return { targetId, is_following: Boolean(data?.is_following) };
+    },
+    onSuccess: ({ targetId, is_following }) => {
+      setFollowedIds((prev) => ({ ...prev, [targetId]: is_following }));
       queryClient.invalidateQueries({ queryKey: ["friends"] });
       queryClient.invalidateQueries({ queryKey: ["suggestions"] });
       queryClient.invalidateQueries({ queryKey: ["followers"] });
       queryClient.invalidateQueries({ queryKey: ["following"] });
       queryClient.invalidateQueries({ queryKey: ["user-search"] });
+      queryClient.invalidateQueries({ queryKey: ["profile"] });
     },
   });
 
@@ -145,7 +151,7 @@ export default function FriendsPage() {
 
       {/* Tabs (hidden during active search) */}
       {!debouncedQ && (
-        <div className="flex border-b border-gray-200 dark:border-gray-800 mb-6 gap-2 overflow-x-auto pb-1">
+        <div className="flex border-b border-gray-200 dark:border-gray-800 mb-6 gap-2 overflow-x-auto no-scrollbar pb-1">
           {[
             { key: "friends",     label: "Arkadaşlarım",    icon: UserCheck },
             { key: "suggestions", label: "Önerilenler",      icon: Sparkles },
@@ -240,12 +246,44 @@ export default function FriendsPage() {
                 </Link>
 
                 {!isMe && (
-                  <Link
-                    href={`/profile/${person.username}`}
-                    className="ml-4 px-4 py-1.5 bg-blue-500 hover:bg-blue-600 text-white font-semibold text-xs rounded-xl transition"
-                  >
-                    Profil
-                  </Link>
+                  <div className="ml-4 flex items-center gap-2 flex-shrink-0">
+                    <Link
+                      href={`/direct?userId=${person.id}`}
+                      className="px-3 py-1.5 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200 font-semibold text-xs rounded-xl transition inline-flex items-center gap-1.5"
+                    >
+                      <Send size={13} />
+                      <span className="hidden sm:inline">Mesaj</span>
+                    </Link>
+
+                    {!debouncedQ && (activeTab === "suggestions" || activeTab === "following") ? (
+                      <button
+                        onClick={() => followMutation.mutate(person.id)}
+                        disabled={
+                          followMutation.isPending && followMutation.variables === person.id
+                        }
+                        className={`px-3.5 py-1.5 font-semibold text-xs rounded-xl transition ${
+                          (activeTab === "following"
+                            ? followedIds[person.id] ?? true
+                            : followedIds[person.id] ?? false)
+                            ? "bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-red-50 hover:text-red-500"
+                            : "bg-blue-500 hover:bg-blue-600 text-white"
+                        }`}
+                      >
+                        {(activeTab === "following"
+                          ? followedIds[person.id] ?? true
+                          : followedIds[person.id] ?? false)
+                          ? "Takip Ediliyor"
+                          : "Takip Et"}
+                      </button>
+                    ) : (
+                      <Link
+                        href={`/profile/${person.username}`}
+                        className="px-4 py-1.5 bg-blue-500 hover:bg-blue-600 text-white font-semibold text-xs rounded-xl transition"
+                      >
+                        Profil
+                      </Link>
+                    )}
+                  </div>
                 )}
               </div>
             );

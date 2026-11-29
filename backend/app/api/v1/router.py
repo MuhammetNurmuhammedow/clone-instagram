@@ -15,6 +15,7 @@ from app.api.v1.endpoints import (
     messages,
     premium,
     admin,
+    ws,
 )
 
 api_router = APIRouter(prefix="/api/v1")
@@ -31,3 +32,4 @@ api_router.include_router(stories.router)
 api_router.include_router(messages.router)
 api_router.include_router(premium.router)
 api_router.include_router(admin.router)
+api_router.include_router(ws.router)

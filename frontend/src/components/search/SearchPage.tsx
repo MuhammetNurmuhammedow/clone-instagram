@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import Image from "next/image";
 import Link from "next/link";
-import { Search, X, Film, Image as ImageIcon } from "lucide-react";
+import { Film, Heart, Image as ImageIcon, MessageCircle, Search, X } from "lucide-react";
 import api, { resolveMediaUrl } from "@/lib/api";
 import PremiumBadge from "@/components/ui/PremiumBadge";
 import type { SearchResponse } from "@/types";
@@ -169,8 +169,14 @@ export default function SearchPage() {
                       )}
 
                       <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition flex items-center justify-center text-white font-bold text-xs gap-3">
-                        <span>❤️ {post.like_count}</span>
-                        <span>💬 {post.comment_count}</span>
+                        <span className="inline-flex items-center gap-1">
+                          <Heart size={14} className="fill-white" />
+                          {post.like_count}
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <MessageCircle size={14} className="fill-white" />
+                          {post.comment_count}
+                        </span>
                       </div>
                     </Link>
                   );

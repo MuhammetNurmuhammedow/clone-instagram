@@ -181,10 +181,10 @@ export default function ProfilePage({ username: initialUsername, isOwnProfile = 
   return (
     <div className="max-w-3xl mx-auto px-4 py-8">
       {/* Profile Header */}
-      <div className="flex items-center gap-6 md:gap-12 mb-8">
+      <div className="flex flex-col sm:flex-row sm:items-center gap-5 sm:gap-10 mb-8">
         {/* Avatar */}
         <div
-          className={`w-20 h-20 md:w-32 md:h-32 rounded-full overflow-hidden bg-gradient-to-br from-purple-500 to-pink-500 flex-shrink-0 ring-2 ring-offset-2 ${
+          className={`w-20 h-20 md:w-32 md:h-32 rounded-full overflow-hidden bg-gradient-to-br from-purple-500 to-pink-500 flex-shrink-0 ring-2 ring-offset-2 ring-offset-white dark:ring-offset-gray-950 ${
             profile.is_premium ? "ring-amber-400" : "ring-purple-300"
           }`}
         >
@@ -334,7 +334,7 @@ export default function ProfilePage({ username: initialUsername, isOwnProfile = 
       </div>
 
       {/* Tabs Menu */}
-      <div className="flex border-t border-b border-gray-200 dark:border-gray-800 justify-center gap-4 md:gap-8 mb-4 overflow-x-auto">
+      <div className="flex border-t border-b border-gray-200 dark:border-gray-800 justify-start sm:justify-center gap-4 md:gap-8 mb-4 overflow-x-auto no-scrollbar px-1">
         {[
           { key: "posts", label: "Gönderiler", icon: Grid },
           { key: "friends", label: "Arkadaşlar", icon: UserCheck },
@@ -345,7 +345,7 @@ export default function ProfilePage({ username: initialUsername, isOwnProfile = 
           <button
             key={key}
             onClick={() => setActiveTab(key as ProfileTab)}
-            className={`flex items-center gap-2 py-3 text-xs md:text-sm font-semibold tracking-wider transition-colors border-t-2 -mt-[1px] ${
+            className={`flex items-center gap-2 py-3 text-xs md:text-sm font-semibold tracking-wider transition-colors border-t-2 -mt-[1px] whitespace-nowrap flex-shrink-0 ${
               activeTab === key
                 ? "border-black dark:border-white text-black dark:text-white"
                 : "border-transparent text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"

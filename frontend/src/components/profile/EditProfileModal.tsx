@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { X, Camera, Save } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Camera, Save, X } from "lucide-react";
 import Image from "next/image";
 import api, { resolveMediaUrl } from "@/lib/api";
 import { useAuthStore } from "@/store/authStore";
+import ModalBackdrop from "@/components/ui/ModalBackdrop";
 import type { UserProfile } from "@/types";
 
 interface EditProfileModalProps {
@@ -24,6 +25,14 @@ export default function EditProfileModal({ profile, onClose }: EditProfileModalP
   );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (avatarPreview && avatarPreview.startsWith("blob:")) {
+        URL.revokeObjectURL(avatarPreview);
+      }
+    };
+  }, [avatarPreview]);
 
   const handleAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
@@ -67,8 +76,8 @@ export default function EditProfileModal({ profile, onClose }: EditProfileModalP
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-      <div className="bg-white dark:bg-gray-900 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden border border-gray-200 dark:border-gray-800">
+    <ModalBackdrop onClose={onClose} disabled={loading}>
+      <div className="bg-white dark:bg-gray-900 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden border border-gray-200 dark:border-gray-800 animate-modal-in">
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 dark:border-gray-800">
           <h2 className="font-bold text-lg dark:text-white">Profili Düzenle</h2>
           <button onClick={onClose} className="text-gray-500 hover:text-gray-700 dark:hover:text-gray-300">
@@ -171,7 +180,7 @@ export default function EditProfileModal({ profile, onClose }: EditProfileModalP
           </div>
         </form>
       </div>
-    </div>
+    </ModalBackdrop>
   );
 }
 

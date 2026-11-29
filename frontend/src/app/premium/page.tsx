@@ -629,8 +629,14 @@ export default function PremiumPage() {
                         </div>
                       </div>
                       <div className="flex items-center gap-4 text-xs font-semibold text-gray-600 dark:text-gray-300 flex-shrink-0 ml-3">
-                        <span>❤️ {p.like_count}</span>
-                        <span>💬 {p.comment_count}</span>
+                        <span className="inline-flex items-center gap-1">
+                          <Heart size={13} className="text-rose-500" />
+                          {p.like_count}
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <MessageCircle size={13} className="text-blue-500" />
+                          {p.comment_count}
+                        </span>
                       </div>
                     </Link>
                   ))}

@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
 import { useEffect, useRef, useState } from "react";
 import api from "@/lib/api";
+import { RealtimeProvider } from "@/lib/realtime";
 import { useAuthStore } from "@/store/authStore";
 import type { User } from "@/types";
 
@@ -40,7 +41,7 @@ export default function Providers({ children }: { children: React.ReactNode }) {
   return (
     <QueryClientProvider client={queryClient}>
       <AuthSync />
-      {children}
+      <RealtimeProvider>{children}</RealtimeProvider>
       <ReactQueryDevtools initialIsOpen={false} />
     </QueryClientProvider>
   );
