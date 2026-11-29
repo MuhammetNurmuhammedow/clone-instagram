@@ -32,6 +32,7 @@ jobs:
       - name: Compute image tag
         id: tag
         run: |
+          echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
           if [ "${{ github.ref_type }}" = "tag" ]; then
             echo "val=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
           else
@@ -44,8 +45,8 @@ jobs:
           context: ./backend
           push: true
           tags: |
-            ghcr.io/${{ github.repository_owner }}/instaclone-backend:${{ steps.tag.outputs.val }}
-            ghcr.io/${{ github.repository_owner }}/instaclone-backend:latest
+            ghcr.io/${{ steps.tag.outputs.owner }}/instaclone-backend:${{ steps.tag.outputs.val }}
+            ghcr.io/${{ steps.tag.outputs.owner }}/instaclone-backend:latest
           cache-from: type=gha,scope=backend
           cache-to: type=gha,scope=backend,mode=max
 
@@ -55,8 +56,8 @@ jobs:
           context: ./frontend
           push: true
           tags: |
-            ghcr.io/${{ github.repository_owner }}/instaclone-frontend:${{ steps.tag.outputs.val }}
-            ghcr.io/${{ github.repository_owner }}/instaclone-frontend:latest
+            ghcr.io/${{ steps.tag.outputs.owner }}/instaclone-frontend:${{ steps.tag.outputs.val }}
+            ghcr.io/${{ steps.tag.outputs.owner }}/instaclone-frontend:latest
           build-args: |
             NEXT_PUBLIC_API_URL=
             INTERNAL_API_URL=http://backend:8000
