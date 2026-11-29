@@ -5,6 +5,7 @@ import Hls from "hls.js";
 import { Volume2, VolumeX } from "lucide-react";
 import type { VideoVariant } from "@/types";
 import { resolveMediaUrl } from "@/lib/api";
+import { useMediaStore } from "@/store/mediaStore";
 
 interface VideoPlayerProps {
   variants: VideoVariant[];
@@ -20,7 +21,6 @@ function VideoPlayer({
   variants,
   thumbnail,
   autoPlay = false,
-  muted = true,
   rounded = false,
 }: VideoPlayerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -31,7 +31,7 @@ function VideoPlayer({
   const [quality, setQuality] = useState<Quality>("auto");
   const [isPlaying, setIsPlaying] = useState(false);
   const [isLoaded, setIsLoaded] = useState(false);
-  const [isMuted, setIsMuted] = useState(muted);
+  const { isMuted, setMuted } = useMediaStore();
   const [audioPill, setAudioPill] = useState<string | null>(null);
 
   // Find master.m3u8 from first variant and resolve for current host
@@ -100,6 +100,16 @@ function VideoPlayer({
     };
   }, [masterUrl]);
 
+  // Sync global mute state across all mounted video players
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.muted = isMuted;
+    if (!isMuted) {
+      video.volume = 1.0;
+    }
+  }, [isMuted, masterUrl]);
+
   // Play / pause on viewport change without destroying HLS instance
   useEffect(() => {
     const video = videoRef.current;
@@ -152,7 +162,7 @@ function VideoPlayer({
     } else {
       setAudioPill("Sessiz");
     }
-    setIsMuted(nextMuted);
+    setMuted(nextMuted);
 
     if (audioPillTimerRef.current) {
       clearTimeout(audioPillTimerRef.current);

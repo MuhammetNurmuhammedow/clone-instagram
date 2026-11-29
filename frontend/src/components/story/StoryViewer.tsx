@@ -8,6 +8,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import api, { resolveMediaUrl } from "@/lib/api";
 import { formatTimeAgo } from "@/lib/time";
 import { useAuthStore } from "@/store/authStore";
+import { useMediaStore } from "@/store/mediaStore";
 import PremiumBadge from "@/components/ui/PremiumBadge";
 import type { StoryUserGroup } from "@/types";
 
@@ -26,7 +27,7 @@ export default function StoryViewer({ groups, initialGroupIndex, onClose }: Stor
   const [groupIdx, setGroupIdx] = useState(initialGroupIndex);
   const [storyIdx, setStoryIdx] = useState(0);
   const [progress, setProgress] = useState(0);
-  const [isMuted, setIsMuted] = useState(false);
+  const { isMuted, setMuted } = useMediaStore();
 
   const startedOnBackdropRef = useRef(false);
   const advancingRef = useRef(false);
@@ -215,7 +216,7 @@ export default function StoryViewer({ groups, initialGroupIndex, onClose }: Stor
                 <button
                   onClick={(e) => {
                     e.stopPropagation();
-                    setIsMuted((m) => !m);
+                    setMuted(!isMuted);
                   }}
                   className="p-2 text-white/80 hover:text-white bg-black/40 hover:bg-black/60 rounded-full transition"
                   title={isMuted ? "Sesi Aç" : "Sesi Kapat"}
